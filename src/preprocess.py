@@ -41,7 +41,6 @@ def preprocess(text):
         out.append(stem(t)) # converts the token to its stem form and adds to the final list
     return out
 
-
 def preprocess_doc(record):
     """One dataset record -> dict of token lists + metadata. Returns None if unusable."""
     title = (record.get("title") or "").strip()       # gets the title from the record, if not present then empty string, and removes extra spaces
