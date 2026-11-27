@@ -42,19 +42,20 @@ def preprocess(text):
     return out
 
 def preprocess_doc(record):
-    """One dataset record -> dict of token lists + metadata. Returns None if unusable."""
-    title = (record.get("title") or "").strip()       # gets the title from the record, if not present then empty string, and removes extra spaces
-    abstract = (record.get("abstract") or "").strip() # do the same for abstract
-    if not title or not abstract:                     # if any of them is empty then skip the doc
-        return None     
+    title_tokens = preprocess((record.get("title") or "").strip()) # preprocesses the title of doc and returns a list of stemmed tokens
+    abstract_tokens = preprocess((record.get("abstract") or "").strip()) #same for abstract of doc
+
+    if not abstract_tokens: #only skip the document if abstract is has no searchable tokens
+        return None
+    #return the required fields of the document in a dictionary
     return {
-        # the following are the fields that will be returned for each document
         "id": record["id"],
-        "title_tokens": preprocess(title),
-        "abstract_tokens": preprocess(abstract),
-        "categories": (record.get("categories") or "").split(), # splits the categories into list
+        "title_tokens": title_tokens,
+        "abstract_tokens": abstract_tokens,
+        "categories": (record.get("categories") or "").split(),
         "year": record.get("year"),
         "update_date": record.get("update_date"),
         "n_versions": record.get("n_versions", 1),
     }
 
+    
