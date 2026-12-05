@@ -25,7 +25,7 @@ def stem(word):
     return _stemmer.stemWord(word)
 
 # function that accepts string of text and returns a list of stemmed tokens, removing stopwords and short tokens
-def preprocess(text):
+def preprocess(text, is_name=False):
     """Raw text -> list of stemmed tokens (list index = word position)."""
     if not text:
         return []                          # if text is empty return empty list
@@ -36,14 +36,15 @@ def preprocess(text):
     for t in tokens:                       # loop through each token
         if len(t) < MIN_TOKEN_LEN:         # removes short tokens, if length of token is less than 2
             continue
-        if REMOVE_STOPWORDS and t in STOPWORDS: # if token is a stopword then remove it 
+        if REMOVE_STOPWORDS and not is_name and t in STOPWORDS: # if token is a stopword then remove it 
             continue
-        out.append(stem(t)) # converts the token to its stem form and adds to the final list
+        out.append(t if is_name else stem(t)) # converts the token to its stem form and adds to the final list
     return out
 
 def preprocess_doc(record):
     title_tokens = preprocess((record.get("title") or "").strip()) # preprocesses the title of doc and returns a list of stemmed tokens
     abstract_tokens = preprocess((record.get("abstract") or "").strip()) #same for abstract of doc
+    author_tokens = preprocess((record.get("authors") or "").strip(), is_name=True) # author names: no stopword removal, no stemming
 
     if not abstract_tokens: #only skip the document if abstract is has no searchable tokens
         return None
@@ -52,6 +53,7 @@ def preprocess_doc(record):
         "id": record["id"],
         "title_tokens": title_tokens,
         "abstract_tokens": abstract_tokens,
+        "author_tokens": author_tokens,
         "categories": (record.get("categories") or "").split(),
         "year": record.get("year"),
         "update_date": record.get("update_date"),

@@ -17,9 +17,9 @@ OFFSETS = BARREL_DIR / "offsets.json"
 # fixed number of barrels to distribute postings across
 NUM_BARRELS = 16
 
-# Each posting consists has 3 fields: document ID, title frequency, and abstract frequency
-# Total 8 bytes per posting
-POSTING = struct.Struct("<IHH")
+# Each posting has 4 fields: document ID, title frequency, abstract frequency, and author frequency
+# Total 10 bytes per posting
+POSTING = struct.Struct("<IHHH")
 
 # function to determine which barrel a word ID belongs to based on total vocabulary size
 def barrel_of(word_id, vocab_size):
@@ -51,11 +51,11 @@ def parse_postings(line):
     for item in text.split(b", "):
         values = item.split(b":")
 
-        if len(values) != 3:
+        if len(values) != 4:
             raise ValueError("Invalid posting format")
 
-        doc_id, tf, af = map(int, values)
-        # Validating ranges of doc_id, title frequency and abstract frequency
+        doc_id, tf, af, uf = map(int, values)
+        # Validating ranges of doc_id, title frequency, abstract frequency and author frequency
         if not (0 <= doc_id <= 0xFFFFFFFF):
             raise ValueError(f"Document ID out of range: {doc_id}")
 
@@ -65,7 +65,10 @@ def parse_postings(line):
         if not (0 <= af <= 0xFFFF):
             raise ValueError(f"Abstract frequency out of range: {af}")
 
-        postings.append((doc_id, tf, af))
+        if not (0 <= uf <= 0xFFFF):
+            raise ValueError(f"Author frequency out of range: {uf}")
+
+        postings.append((doc_id, tf, af, uf))
 
     return postings
 
@@ -134,7 +137,7 @@ def build_barrels():
 
                     previous_doc_id = -1
                     # Validate that postings are in ascending order of document IDs
-                    for doc_id, tf, af in postings:
+                    for doc_id, tf, af, uf in postings:
 
                         if doc_id <= previous_doc_id:
                             raise ValueError(
@@ -144,7 +147,7 @@ def build_barrels():
 
                         previous_doc_id = doc_id
                         # Write posting to the barrel file in binary format using struct packing
-                        out.write(POSTING.pack(doc_id, tf, af))
+                        out.write(POSTING.pack(doc_id, tf, af, uf))
 
                     offsets[str(word_id)] = [
                         bid,

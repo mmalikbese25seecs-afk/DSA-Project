@@ -25,23 +25,25 @@ def build_inverted_index(forward_path, out_path):
     start = time.time()
     docs = 0
 
-    # {word_id: [(doc_id, title_freq, abstract_freq), ...]}
+    # {word_id: [(doc_id, title_freq, abstract_freq, author_freq), ...]}
     index = defaultdict(list)
 
     # reading the forward index line by line
     with open(forward_path, encoding="utf-8") as f:
         for line in f:
-            # line looks like: doc 1<TAB>T: 4:1, 9:1<TAB>A: 1:1, 4:2
-            doc_part, title_part, abstract_part = line.rstrip("\n").split("\t")
+            # line looks like: doc 1<TAB>T: 4:1, 9:1<TAB>A: 1:1, 4:2<TAB>U: 3:1
+            doc_part, title_part, abstract_part, author_part = line.rstrip("\n").split("\t")
 
             doc_id = int(doc_part.split()[1])                # "doc 1" -> 1
             title = parse_entries(title_part[2:])            # remove "T:"
             abstract = parse_entries(abstract_part[2:])      # remove "A:"
+            authors = parse_entries(author_part[2:])         # remove "U:"
 
-            # every word that appears in the title or the abstract of this doc
-            for word_id in title.keys() | abstract.keys():
+            # every word that appears in the title, abstract or authors of this doc
+            for word_id in title.keys() | abstract.keys() | authors.keys():
                 index[word_id].append(
-                    (doc_id, title.get(word_id, 0), abstract.get(word_id, 0))
+                    (doc_id, title.get(word_id, 0), abstract.get(word_id, 0),
+                     authors.get(word_id, 0))
                 )
 
             docs += 1
@@ -52,7 +54,7 @@ def build_inverted_index(forward_path, out_path):
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with open(out_path, "w", encoding="utf-8") as out:
         for word_id in sorted(index):
-            entries = ", ".join(f"{d}:{t}:{a}" for d, t, a in index[word_id])
+            entries = ", ".join(f"{d}:{t}:{a}:{u}" for d, t, a, u in index[word_id])
             out.write(f"{word_id}\t{entries}\n")
 
     print(f"Done: {docs} docs, {len(index)} words, "

@@ -28,6 +28,7 @@ def build_lexicon(src_path, out_path):
                 continue
             words.update(doc["title_tokens"])    # add title tokens to the set of unique words
             words.update(doc["abstract_tokens"]) # add abstract tokens to the set of unique words
+            words.update(doc["author_tokens"])   # add author name tokens to the set of unique words
             docs += 1
             if docs % 10000 == 0:
                 print(f"{docs} docs, {len(words)} words so far") # print progress every 10,000 documents and tells number of unique words found
