@@ -46,12 +46,13 @@ def build_forward_index(src_path, lexicon_path, out_path):
                 skipped += 1
                 continue
 
-            # title and abstract are counted separately
+            # title, abstract and authors are counted separately
             title_entries = to_entries(doc["title_tokens"], lexicon)
             abstract_entries = to_entries(doc["abstract_tokens"], lexicon)
+            author_entries = to_entries(doc["author_tokens"], lexicon)
 
-            # one line per document: doc 1    T: 4:1, 9:1    A: 1:1, 4:2, 7:2
-            out.write(f"doc {doc_id}\tT: {title_entries}\tA: {abstract_entries}\n")
+            # one line per document: doc 1    T: 4:1, 9:1    A: 1:1, 4:2, 7:2    U: 3:1, 8:1
+            out.write(f"doc {doc_id}\tT: {title_entries}\tA: {abstract_entries}\tU: {author_entries}\n")
 
             docs += 1
             if docs % 10000 == 0:
