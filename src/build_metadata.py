@@ -31,7 +31,7 @@ def clean(text):
 def make_snippet(text):
     """Create a short abstract preview."""
     if len(text) <= SNIPPET_CHARS:
-        
+        return text
 
     return text[:SNIPPET_CHARS].rsplit(" ", 1)[0] + "..."
 
