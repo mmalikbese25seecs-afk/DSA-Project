@@ -182,7 +182,7 @@ class SearchEngine:
         return cache[word_id]
 
     # ---------- Author search ----------
-    # determines how well the author names match the query tokens and returns a tiered score
+    # 
     def author_tier(self, doc_id, query_set):
         """
         Return the author-match level:
@@ -190,11 +190,11 @@ class SearchEngine:
         1 = partial author-name match
         0 = no author-name match
         """
-        # Get author names for the document.
+
         authors = self.metadata.get(doc_id, {}).get("authors", "")
-        # splits the author names and checks if the query tokens match any of them
+
         for name in split_authors(authors):
-        
+
             tokens = set(preprocess(name, is_name=True))
 
             if tokens == query_set:
@@ -204,7 +204,7 @@ class SearchEngine:
                 return 1
 
         return 0
-    # finds all documents whose author names match all query tokens
+
     def author_docs(self, text, cache):
         """Find documents whose author names match all query tokens."""
 
@@ -213,8 +213,8 @@ class SearchEngine:
         if not query_set:
             return {}
 
-        # Get candidate documents from author posting lists
-        # This also supports normal single-word searches
+        # Get candidate documents from author posting lists.
+        # This also supports normal single-word searches.
         candidates = None
 
         for token in query_set:
@@ -230,7 +230,7 @@ class SearchEngine:
                 if posting[3] > 0
             }
 
-            # Intersect the lists so every query token is present
+            # Intersect the lists so every query token is present.
             candidates = (
                 docs if candidates is None
                 else candidates & docs
@@ -239,11 +239,11 @@ class SearchEngine:
             if not candidates:
                 return {}
 
-        # Confirm that all tokens belong to the same author name
+        # Confirm that all tokens belong to the same author name.
         result = {}
 
         for doc_id in candidates:
-            # makes sure that only those names are selected that contain all query tokens
+
             tier = self.author_tier(doc_id, query_set)
 
             if tier:
@@ -252,7 +252,7 @@ class SearchEngine:
         return result
 
     # ---------- Query processing ----------
-    # for title and abstract searches
+
     def query_word_ids(self, text):
         """Preprocess query and return unique known word IDs."""
 
@@ -269,107 +269,198 @@ class SearchEngine:
 
         return ids
 
-
     # ---------- Main search ----------
-    # searches for exactly one word in titles and abstracts
+
     def search(self, query, page=1, page_size=10):
 
         start = time.perf_counter()
 
-        # validating pagination values
+        # Validate pagination values.
         page = max(1, page)
         page_size = max(1, page_size)
 
-        # preprocessing the query
-        query_tokens = preprocess(query.strip())
+        text = query.strip()
 
-        # checking that the query contains exactly one searchable word
-        if len(query_tokens) != 1:
-            return {
-                "total": 0,
-                "page": page,
-                "page_size": page_size,
-                "time_ms": (time.perf_counter() - start) * 1000,
-                "results": []
-            }
+        # author: means search only in author names.
+        forced = text.lower().startswith("author:")
 
-        # getting the word ID from the lexicon
-        token = query_tokens[0]
-        word_id = self.lexicon.get(token)
+        if forced:
+            text = text[7:].strip()
 
-        # returning no results if the word is not in the lexicon
-        if word_id is None:
-            return {
-                "total": 0,
-                "page": page,
-                "page_size": page_size,
-                "time_ms": (time.perf_counter() - start) * 1000,
-                "results": []
-            }
-
-        # retrieving the posting list for the query word
+        # Cache posting lists so the same word is not read repeatedly.
         cache = {}
-        postings = self.postings(word_id, cache)
 
-        # keeping only documents where the word appears in the title or abstract
-        content_postings = [
-            posting for posting in postings
-            if posting[1] > 0 or posting[2] > 0
-        ]
+        authors = self.author_docs(text, cache)
 
-        # calculating the number of documents containing the word
-        df = len(content_postings)
+        # Forced author searches do not search title or abstract.
+        query_tokens = preprocess(text) if not forced else []
 
-        # returning no results if the word has no title or abstract matches
-        if df == 0:
-            return {
-                "total": 0,
-                "page": page,
-                "page_size": page_size,
-                "time_ms": (time.perf_counter() - start) * 1000,
-                "results": []
-            }
+        word_ids = (
+            self.query_word_ids(text)
+            if not forced else []
+        )
 
-        # calculating inverse document frequency
-        idf = math.log(1 + self.num_docs / df)
+        scores = defaultdict(float)
 
-        # calculating relevance scores for each document
-        scores = {}
+        # Counts title and abstract matches, not author matches.
+        matched = defaultdict(int)
 
-        for doc_id, tf, af, uf in content_postings:
+        # ---------- Calculate content scores ----------
 
-            score = (
-                TITLE_WEIGHT * bm25_tf(tf)
-                + ABSTRACT_WEIGHT * bm25_tf(af)
-            )
+        for word_id in word_ids:
 
-            # applying the recency and version boosts
-            scores[doc_id] = (
-                idf
-                * score
+            postings = self.postings(word_id, cache)
+
+            if not postings:
+                continue
+
+            # Number of documents containing this word.
+            df = len(postings)
+
+            # Inverse document frequency.
+            idf = math.log(1 + self.num_docs / df)
+
+            for doc_id, tf, af, uf in postings:
+
+                score = 0.0
+
+                # Title matches receive the highest weight.
+                if tf:
+                    score += TITLE_WEIGHT * bm25_tf(tf)
+
+                # Abstract matches receive the normal weight.
+                if af:
+                    score += ABSTRACT_WEIGHT * bm25_tf(af)
+
+                # Author matches also contribute to the score.
+                if uf:
+                    score += AUTHOR_WEIGHT * bm25_tf(uf)
+
+                scores[doc_id] += idf * score
+
+                # Only title and abstract matches count toward
+                # the AND-search matching requirement.
+                if tf > 0 or af > 0:
+                    matched[doc_id] += 1
+
+        # ---------- Score forced author-only searches ----------
+
+        if forced:
+
+            author_tokens = set(preprocess(text, is_name=True))
+
+            for token in author_tokens:
+
+                word_id = self.lexicon.get(token)
+
+                if word_id is None:
+                    continue
+
+                postings = self.postings(word_id, cache)
+
+                if not postings:
+                    continue
+
+                df = len(postings)
+                idf = math.log(1 + self.num_docs / df)
+
+                for doc_id, tf, af, uf in postings:
+
+                    if uf > 0:
+                        scores[doc_id] += (
+                            idf * AUTHOR_WEIGHT * bm25_tf(uf)
+                        )
+
+        # ---------- AND search with partial fallback ----------
+
+        n = len(word_ids)
+
+        content_docs = {
+            doc_id for doc_id in scores
+            if matched[doc_id] > 0
+        }
+
+        exact_docs = {
+            doc_id for doc_id in content_docs
+            if matched[doc_id] == n
+        }
+
+        if n == 0:
+            content = set()
+
+        elif len(exact_docs) >= page_size:
+            # Enough exact matches: return exact matches only.
+            content = exact_docs
+
+        else:
+            # Otherwise, include partial content matches too.
+            content = content_docs
+
+        # ---------- Exact title phrase bonus ----------
+
+        if len(query_tokens) > 1:
+
+            for doc_id in content:
+
+                title = self.metadata.get(doc_id, {}).get(
+                    "title", ""
+                )
+
+                title_tokens = preprocess(title)
+
+                if contains_phrase(title_tokens, query_tokens):
+                    scores[doc_id] *= PHRASE_BOOST
+
+        # ---------- Combine content and author results ----------
+
+        pool = content | set(authors)
+
+        # ---------- Apply ranking ----------
+
+        def rank_key(doc_id):
+
+            final_score = (
+                scores[doc_id]
                 * self.boost.get(doc_id, 1.0)
             )
 
-        # selecting the highest-ranked documents
+            return (
+                matched.get(doc_id, 0),
+                authors.get(doc_id, 0),
+                final_score,
+                -doc_id
+            )
+
+        # Get the highest-ranked documents.
+        k = page * page_size
+
         top = heapq.nlargest(
-            page * page_size,
-            scores,
-            key=lambda doc_id: (scores[doc_id], -doc_id)
+            k,
+            pool,
+            key=rank_key
         )
 
-        # selecting results for the requested page
         page_results = top[
-            (page - 1) * page_size: page * page_size
+            (page - 1) * page_size:k
         ]
 
-        # preparing the result records
+        # ---------- Prepare result records ----------
+        # ---------- Prepare result records ----------
+
         results = []
 
         for i, doc_id in enumerate(page_results):
 
             metadata = self.metadata.get(doc_id, {})
 
-            # getting a preview of the first three authors
+            # Calculate the final score after metadata boosts.
+            final_score = (
+                scores[doc_id]
+                * self.boost.get(doc_id, 1.0)
+            )
+
+            # Keep only the first 3 authors for the search preview.
+            # The complete author list remains in the original metadata.
             author_preview, author_count = format_authors(
                 metadata.get("authors", "")
             )
@@ -377,7 +468,7 @@ class SearchEngine:
             results.append({
                 "rank": (page - 1) * page_size + i + 1,
                 "doc_id": doc_id,
-                "score": round(scores[doc_id], 3),
+                "score": round(final_score, 3),
                 "id": metadata.get("id"),
                 "authors": author_preview,
                 "author_count": author_count,
@@ -388,12 +479,13 @@ class SearchEngine:
                 "year": metadata.get("year"),
             })
 
-        # returning the search results and execution details
         return {
-            "total": len(scores),
+            "total": len(pool),
             "page": page,
             "page_size": page_size,
-            "time_ms": (time.perf_counter() - start) * 1000,
+            "time_ms": (
+                time.perf_counter() - start
+            ) * 1000,
             "results": results
         }
 
