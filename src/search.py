@@ -517,16 +517,30 @@ class SearchEngine:
 if __name__ == "__main__":
 
     engine = SearchEngine()
+    results = []
 
-    if len(sys.argv) > 2 and sys.argv[1] == "--doc":
+    print("Type a query, a result number to open it, or 'quit' to exit.")
 
-        result = engine.get_document(sys.argv[2])
-        print(json.dumps(result, indent=2, ensure_ascii=False))
+    while True:
 
-    else:
+        query = input("\nSearch: ").strip()
 
-        query = " ".join(sys.argv[1:]) or "machine learning"
+        if query.lower() in ("quit", "exit", "q"):
+            break
+
+        if not query:
+            continue
+
+        # a number opens that result from the last search
+        if query.isdecimal():
+            match = [r for r in results if r["rank"] == int(query)]
+            if match:
+                doc = engine.get_document(match[0]["doc_id"])
+                print(json.dumps(doc, indent=2, ensure_ascii=False))
+                continue
+
         result = engine.search(query)
+        results = result["results"]
 
         print("\n" + "=" * 60)
         print("                 SEARCH RESULTS")
@@ -538,7 +552,7 @@ if __name__ == "__main__":
         print(f'Page:          {result["page"]}')
         print()
 
-        for item in result["results"]:
+        for item in results:
 
             print("-" * 60)
             print(f'#{item["rank"]}  |  Score: {item["score"]:.3f}')
@@ -554,7 +568,7 @@ if __name__ == "__main__":
 
         print("=" * 60)
         print(
-            f'Showing {len(result["results"])} '
+            f'Showing {len(results)} '
             f'of {result["total"]} results'
         )
         print("=" * 60)
