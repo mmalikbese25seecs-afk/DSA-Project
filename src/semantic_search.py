@@ -1,13 +1,14 @@
-
 import json
+import math
 import re
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
-from preprocess import STOPWORDS
+from preprocess import STOPWORDS, preprocess_doc
 
 BASE = Path(__file__).parent.parent
 
@@ -15,6 +16,11 @@ DATASET = BASE / "data" / "arxiv_cs_100k.jsonl"
 GLOVE = BASE / "data" / "glove.6B.100d.txt"
 VECTORS_FILE = BASE / "index" / "doc_vectors.npy"
 IDS_FILE = BASE / "index" / "doc_vector_ids.npy"
+IDF_FILE = BASE / "index" / "semantic_idf.json"
+# created by build_metadata.py
+METADATA = BASE / "index" / "doc_metadata.json"
+DOCS = BASE / "index" / "documents.jsonl"
+DOC_OFFSETS = BASE / "index" / "doc_offsets.json"
 
 TOP_K = 10
 
@@ -80,21 +86,23 @@ def load_glove(path):
 
 # ---------- TEXT TO VECTOR ----------
 
-def embed(text, words, matrix):
+def embed(text, words, matrix, idf):
 
     tokens = tokenize(text)
 
-    rows = [
-        words[token]
-        for token in tokens
-        if token in words
-    ]
+    known = [token for token in tokens if token in words]
 
-    if not rows:
+    if not known:
         return None
 
-    # Average word vectors
-    vector = matrix[rows].mean(axis=0)
+    rows = [words[token] for token in known]
+
+    # Rare words get more weight; unseen words count as the rarest
+    default = max(idf.values())
+    weights = [idf.get(token, default) for token in known]
+
+    # Weighted average of word vectors
+    vector = np.average(matrix[rows], axis=0, weights=weights)
 
     # Calculate magnitude
     magnitude = np.linalg.norm(vector)
@@ -104,6 +112,44 @@ def embed(text, words, matrix):
 
     # Normalize vector
     return vector / magnitude
+
+
+# ---------- READ PAPERS ----------
+
+def read_papers():
+    """Yield (doc_id, text) using the same skip rule as the indexes."""
+
+    with open(DATASET, encoding="utf-8") as file:
+
+        for doc_id, line in enumerate(file, start=1):
+
+            record = json.loads(line)
+
+            if preprocess_doc(record) is None:
+                continue
+
+            title = record.get("title") or ""
+            abstract = record.get("abstract") or ""
+
+            yield doc_id, title + " " + abstract
+
+
+def compute_idf():
+
+    counts = Counter()
+    total = 0
+
+    for _, text in read_papers():
+        counts.update(set(tokenize(text)))
+        total += 1
+
+    if not counts:
+        raise ValueError("No words found in the dataset.")
+
+    return {
+        word: math.log((total + 1) / (count + 1)) + 1
+        for word, count in counts.items()
+    }
 
 
 # ---------- BUILD DOCUMENT EMBEDDINGS ----------
@@ -119,28 +165,22 @@ def build():
 
     skipped = 0
 
-    with open(DATASET, encoding="utf-8") as file:
+    print("Counting word frequencies ...")
+    idf = compute_idf()
 
-        for doc_id, line in enumerate(file, start=1):
+    for doc_id, text in read_papers():
 
-            record = json.loads(line)
+        vector = embed(text, words, matrix, idf)
 
-            title = record.get("title") or ""
-            abstract = record.get("abstract") or ""
+        if vector is None:
+            skipped += 1
+            continue
 
-            text = title + " " + abstract
+        doc_ids.append(doc_id)
+        doc_vectors.append(vector)
 
-            vector = embed(text, words, matrix)
-
-            if vector is None:
-                skipped += 1
-                continue
-
-            doc_ids.append(doc_id)
-            doc_vectors.append(vector)
-
-            if len(doc_ids) % 10000 == 0:
-                print(f"{len(doc_ids)} documents embedded")
+        if len(doc_ids) % 10000 == 0:
+            print(f"{len(doc_ids)} documents embedded")
 
     if not doc_vectors:
         raise ValueError("No document embeddings were generated.")
@@ -157,40 +197,47 @@ def build():
         np.asarray(doc_ids, dtype=np.int64)
     )
 
+    with open(IDF_FILE, "w", encoding="utf-8") as file:
+        json.dump(idf, file)
+
     elapsed = time.perf_counter() - start
 
     print("\nEmbedding generation complete!")
     print("Documents embedded:", len(doc_ids))
-    print("Documents skipped:", skipped)
+    print("Documents without GloVe words:", skipped)
     print("Embedding dimensions:", matrix.shape[1])
     print(f"Time taken: {elapsed:.2f} seconds")
 
 
 # ---------- LOAD DOCUMENT INFORMATION ----------
 
-def load_documents():
+def load_json(path):
 
-    documents = {}
+    with open(path, encoding="utf-8") as file:
+        return json.load(file)
 
-    with open(DATASET, encoding="utf-8") as file:
 
-        for doc_id, line in enumerate(file, start=1):
+def show_paper(doc_id, offsets):
+    """Jump straight to one full record in documents.jsonl."""
 
-            record = json.loads(line)
+    position, length = offsets[str(doc_id)]
 
-            documents[doc_id] = {
-                "title": record.get("title") or "",
-                "abstract": record.get("abstract") or ""
-            }
+    with open(DOCS, "rb") as file:
+        file.seek(position)
+        paper = json.loads(file.read(length))
 
-    return documents
+    print("\nTitle:", paper["title"])
+    print("Authors:", paper["authors"])
+    print("Year:", paper["year"])
+    print("Categories:", " ".join(paper["categories"]))
+    print("\nAbstract:", paper["abstract"])
 
 
 # ---------- SEMANTIC SEARCH ----------
 
-def search(query, words, matrix, doc_vectors, doc_ids):
+def search(query, words, matrix, idf, doc_vectors, doc_ids):
 
-    query_vector = embed(query, words, matrix)
+    query_vector = embed(query, words, matrix, idf)
 
     if query_vector is None:
 
@@ -215,7 +262,7 @@ def search(query, words, matrix, doc_vectors, doc_ids):
 
 # ---------- DISPLAY SEARCH RESULTS ----------
 
-def run_query(query, words, matrix, doc_vectors, doc_ids, documents):
+def run_query(query, words, matrix, idf, doc_vectors, doc_ids, documents):
 
     start = time.perf_counter()
 
@@ -223,6 +270,7 @@ def run_query(query, words, matrix, doc_vectors, doc_ids, documents):
         query,
         words,
         matrix,
+        idf,
         doc_vectors,
         doc_ids
     )
@@ -243,18 +291,21 @@ def run_query(query, words, matrix, doc_vectors, doc_ids, documents):
         zip(ids, scores), start=1
     ):
 
-        doc = documents[int(doc_id)]
+        doc = documents[str(doc_id)]
 
         print(f"\nRank: {rank}")
         print("Document ID:", int(doc_id))
         print("Similarity Score:", round(float(score), 4))
         print("Title:", doc["title"])
-        print("Abstract:", doc["abstract"])
+        print("Authors:", doc["authors"])
+        print("Abstract:", doc["snippet"])
 
         print("-" * 70)
 
     print(f"\nSearch Time: {elapsed:.2f} ms")
     print("=" * 70)
+
+    return ids
 
 
 # ---------- MAIN FUNCTION ----------
@@ -267,13 +318,15 @@ def main():
         return
 
     # Check required files
-    for path in (VECTORS_FILE, IDS_FILE, GLOVE):
+    for path in (VECTORS_FILE, IDS_FILE, IDF_FILE, GLOVE,
+                 METADATA, DOCS, DOC_OFFSETS):
 
         if not path.exists():
 
             raise FileNotFoundError(
                 f"Missing file: {path}\n"
-                "Generate embeddings using:\n"
+                "First run:\n"
+                "python src/build_metadata.py\n"
                 "python src/semantic_search.py build"
             )
 
@@ -289,12 +342,15 @@ def main():
     if doc_vectors.shape[1] != matrix.shape[1]:
         raise ValueError("Embedding dimensions do not match GloVe.")
 
-    # Load document titles and abstracts
-    documents = load_documents()
+    # Load search-result information
+    documents = load_json(METADATA)
+    offsets = load_json(DOC_OFFSETS)
+    idf = load_json(IDF_FILE)
+    results = []
 
     print("\nSemantic Search Engine Ready!")
     print("Documents available:", len(doc_ids))
-    print("Enter 'quit' to exit.")
+    print("Type a result's rank to open it, or 'quit' to exit.")
 
     while True:
 
@@ -306,10 +362,16 @@ def main():
         if not query:
             continue
 
-        run_query(
+        # a number opens that result from the last search
+        if query.isdecimal() and 1 <= int(query) <= len(results):
+            show_paper(int(results[int(query) - 1]), offsets)
+            continue
+
+        results = run_query(
             query,
             words,
             matrix,
+            idf,
             doc_vectors,
             doc_ids,
             documents
