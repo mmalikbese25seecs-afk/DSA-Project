@@ -37,6 +37,9 @@ VERSION_WEIGHT = 0.15
 # BM25 parameters that will be used to calculate the term frequency
 BM25_K1 = 1.5
 PHRASE_BOOST = 1.5
+# Field-length normalization parameters for BM25F
+TITLE_B = 0.75
+ABSTRACT_B = 0.75
 
 # ---------- Utility functions ----------
 # function to load JSON files
@@ -72,14 +75,41 @@ def format_authors(authors, limit=3):
 def bm25_tf(freq, k1=BM25_K1):
     """
     Calculate the BM25-style term-frequency saturation component.
-
-    This is not complete BM25 because it does not use document-length
-    normalization.
     """
+
     if freq <= 0:
         return 0.0
 
     return (freq * (k1 + 1)) / (freq + k1)
+# Calculate BM25F score using title and abstract field lengths.
+def bm25f_tf(title_tf, abstract_tf, title_len, abstract_len,
+             avg_title_len, avg_abstract_len, k1=BM25_K1):
+
+    # Avoid division by zero if average field lengths are unavailable.
+    title_norm = (
+        1 - TITLE_B + TITLE_B * title_len / avg_title_len
+        if avg_title_len > 0 else 1
+    )
+
+    abstract_norm = (
+        1 - ABSTRACT_B + ABSTRACT_B * abstract_len / avg_abstract_len
+        if avg_abstract_len > 0 else 1
+    )
+
+    # Normalize term frequency separately for each field.
+    normalized_tf = (
+        TITLE_WEIGHT * title_tf / title_norm
+        + ABSTRACT_WEIGHT * abstract_tf / abstract_norm
+    )
+
+    # Apply BM25 term-frequency saturation to the combined value.
+    if normalized_tf <= 0:
+        return 0.0
+
+    return (
+        normalized_tf * (k1 + 1)
+    ) / (normalized_tf + k1)
+
 
 # to check if the query tokens appear consecutively in the title
 # if they do then they will receive a small ranking boost
@@ -124,6 +154,17 @@ class SearchEngine:
         self.reader = BarrelReader()
 
         self.num_docs = len(self.metadata)
+
+        # Calculate average title and abstract lengths for BM25F.
+        self.avg_title_len = (
+            sum(m.get("title_len", 0) for m in self.metadata.values())
+            / self.num_docs if self.num_docs else 0
+        )
+
+        self.avg_abstract_len = (
+            sum(m.get("abstract_len", 0) for m in self.metadata.values())
+            / self.num_docs if self.num_docs else 0
+        )
 
         # calculate metadata boosts once instead of during every query
         self.boost = self._build_boosts()
@@ -322,17 +363,23 @@ class SearchEngine:
 
             for doc_id, tf, af, uf in postings:
 
-                score = 0.0
+                # Get document field lengths from metadata.
+                metadata = self.metadata.get(doc_id, {})
 
-                # Title matches receive the highest weight.
-                if tf:
-                    score += TITLE_WEIGHT * bm25_tf(tf)
+                title_len = metadata.get("title_len", 0)
+                abstract_len = metadata.get("abstract_len", 0)
 
-                # Abstract matches receive the normal weight.
-                if af:
-                    score += ABSTRACT_WEIGHT * bm25_tf(af)
+                # Calculate combined BM25F title and abstract score.
+                score = bm25f_tf(
+                    tf,
+                    af,
+                    title_len,
+                    abstract_len,
+                    self.avg_title_len,
+                    self.avg_abstract_len
+                )
 
-                # Author matches also contribute to the score.
+                # Keep author scoring separate from BM25F.
                 if uf:
                     score += AUTHOR_WEIGHT * bm25_tf(uf)
 
@@ -444,7 +491,6 @@ class SearchEngine:
             (page - 1) * page_size:k
         ]
 
-        # ---------- Prepare result records ----------
         # ---------- Prepare result records ----------
 
         results = []
