@@ -6,7 +6,7 @@
 import json
 import time
 from pathlib import Path
-from preprocess import preprocess_doc
+from preprocess import preprocess_doc, preprocess
 # Input files
 BASE = Path(__file__).parent.parent
 DATA = BASE / "data" / "arxiv_cs_100k.jsonl"
@@ -90,6 +90,10 @@ def build_metadata():
                 "year": full["year"],
                 "update_date": full["update_date"],
                 "n_versions": full["n_versions"],
+
+                # Field lengths required for BM25F normalization
+                "title_len": len(preprocess(full["title"])),
+                "abstract_len": len(preprocess(full["abstract"])),
             }
 
             if doc_id % 20000 == 0:
