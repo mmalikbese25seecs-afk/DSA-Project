@@ -3,9 +3,10 @@ const terms = s => (s.toLowerCase().match(/[a-z0-9]+/g) || []);
 
 /* ---------- API layer ---------- */
 const api = {
-  async search(q, page, signal) {
-    const params = new URLSearchParams({ q, page });
+  async search(q, page, mode, signal) {
+    const params = new URLSearchParams({ q, page, mode });
     const response = await fetch(`/search?${params}`, { signal });
+    if (response.status === 503) return { unavailable: (await response.json()).detail };
     if (!response.ok) throw new Error("Search failed.");
     return response.json();
   },
@@ -38,21 +39,40 @@ if (form) {
   const q = document.getElementById("q"), list = document.getElementById("suggestions"), status = document.getElementById("status"),
         out = document.getElementById("results"), pager = document.getElementById("pager"), info = document.getElementById("page-info");
   let page = 1, items = [], active = -1, timer, ctl, searchRequest;
+  const modes = document.querySelectorAll('input[name="mode"]');
+  const help = document.getElementById("search-help"), keywordHelp = help.textContent;
+  const mode = () => document.querySelector('input[name="mode"]:checked').value;
+  function updateHelp() {
+    help.textContent = mode() === "semantic"
+      ? "Find up to 100 related papers by meaning, even when the wording differs."
+      : keywordHelp;
+  }
+  for (const option of modes) option.addEventListener("change", () => {
+    updateHelp();
+    if (q.value.trim()) run(1);
+    else {
+      searchRequest?.abort();
+      out.innerHTML = ""; status.textContent = ""; pager.hidden = true;
+      history.replaceState(null, "", "?mode=" + mode());
+    }
+  });
 
   async function run(newPage = 1) {
     const query = q.value.trim(); if (!query) return;
     searchRequest?.abort();
     searchRequest = new AbortController();
     page = newPage; hideSuggestions();
-    history.replaceState(null, "", `?q=${encodeURIComponent(query)}&page=${page}`);
+    history.replaceState(null, "", "?"+new URLSearchParams({q: query, page, mode: mode()}));
     status.textContent = "Searching…"; out.innerHTML = ""; pager.hidden = true;
     try {
-      const data = await api.search(query, page, searchRequest.signal);
+      const data = await api.search(query, page, mode(), searchRequest.signal);
+      if (data.unavailable) { status.textContent = data.unavailable; return; }
       const pages = Math.max(1, Math.ceil(data.total / data.page_size)), ts = terms(query);
       status.textContent = data.total ? `${data.total} results (${data.time_ms} ms)` : "";
       out.innerHTML = data.results.length ? data.results.map(d => `
         <li class="result"><h2>${mark(d.title, ts)}</h2>
           <div class="meta"><span>${esc(d.authors.join(", "))}</span><span>${esc(d.date || "")}</span>
+          ${d.similarity == null ? "" : `<span class="chip">Cosine ${d.similarity.toFixed(3)}</span>`}
           ${d.categories.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div>
           <p>${mark(d.abstract.length > 240 ? d.abstract.slice(0, 240) + "…" : d.abstract, ts)}</p></li>`).join("")
         : `<li class="empty">No papers match "${esc(query)}". Check the spelling or try fewer words.</li>`;
@@ -86,11 +106,11 @@ if (form) {
   q.addEventListener("input", () => {
     hideSuggestions();
     const prefix = (q.value.match(/\S+$/) || [""])[0];
-    if (prefix.length < 2) return;
-    timer = setTimeout(async () => {  // 50 ms debounce keeps us inside the 100 ms budget
+    if (!prefix) return;
+    timer = setTimeout(async () => {
       ctl = new AbortController();
       try { items = (await api.autocomplete(prefix, ctl.signal)).suggestions.slice(0, 5); showSuggestions(); } catch (e) { /* aborted or offline */ }
-    }, 50);
+    }, 20);
   });
   q.addEventListener("keydown", e => {
     if (list.hidden) return;
@@ -106,6 +126,8 @@ if (form) {
   document.getElementById("next").onclick = () => { run(page + 1); window.scrollTo(0, 0); };
 
   const p = new URLSearchParams(location.search);
+  for (const option of modes) option.checked = option.value === (p.get("mode") === "semantic" ? "semantic" : "keyword");
+  updateHelp();
   if (p.get("q")) {
     q.value = p.get("q");
     run(Math.max(1, parseInt(p.get("page"), 10) || 1));

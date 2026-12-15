@@ -16,11 +16,16 @@
 </header>
 <main id="main">
   <h1>Search computer science papers</h1>
-  <p class="lead">Search titles and abstracts, or use author: followed by a name.</p>
+  <p class="lead" id="search-help">Search titles and abstracts, or use author: followed by a name.</p>
+  <fieldset class="modes">
+    <legend class="sr">Search mode</legend>
+    <label><input type="radio" name="mode" value="keyword" checked> Keyword</label>
+    <label><input type="radio" name="mode" value="semantic"> Semantic</label>
+  </fieldset>
   <form id="search-form" role="search">
     <div class="combo">
       <label class="sr" for="q">Search papers</label>
-      <input id="q" type="search" autocomplete="off" placeholder="e.g. graph neural networks"
+      <input id="q" type="search" autocomplete="off" aria-describedby="search-help" placeholder="e.g. graph neural networks"
         role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
       <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
     </div>
