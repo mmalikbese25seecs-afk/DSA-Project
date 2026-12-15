@@ -133,6 +133,10 @@ class NewPapers:
             postings[word_id] = postings.get(word_id, ()) + tuple(added)
 
         keyword.refresh_ranking_stats()
+        if keyword.semantic is not None:
+            keyword.semantic = keyword.semantic.with_documents(
+                (doc_id, record) for doc_id, (record, _) in enumerate(records, self.next_doc)
+            )
 
         papers = [record for record, _ in records]
         if save:
