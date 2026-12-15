@@ -2,6 +2,7 @@
 import json
 from contextlib import asynccontextmanager
 from threading import Lock
+from typing import Literal
 
 from fastapi import Body, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.staticfiles import StaticFiles
@@ -9,6 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from add_paper import NewPapers, lock_upload_file
 from autocomplete import Autocomplete
 from search import BASE, SearchEngine, split_authors
+from semantic_search import GLOVE, SemanticIndex
 
 PAGE_SIZE = 10
 suggest_lock = Lock()
@@ -18,7 +20,10 @@ suggest_lock = Lock()
 async def lifespan(app):
     # Keep one writer for the upload file, including terminal additions.
     with lock_upload_file():
-        app.state.papers = NewPapers(SearchEngine())
+        engine = SearchEngine()
+        if GLOVE.is_file():
+            engine.semantic = SemanticIndex(engine.metadata)
+        app.state.papers = NewPapers(engine)
         app.state.suggester = Autocomplete()
         app.state.suggester.add_titles(
             paper["title"] for paper in app.state.papers.engine.metadata.values()
@@ -30,10 +35,14 @@ app = FastAPI(lifespan=lifespan)
 
 
 @app.get("/search")
-def search(q: str, page: int = Query(1, ge=1)):
+def search(q: str, page: int = Query(1, ge=1),
+           mode: Literal["keyword", "semantic"] = "keyword"):
     # Use one copy of the indexes for the entire request.
     engine = app.state.papers.engine
-    response = engine.search(q, page=page, page_size=PAGE_SIZE)
+    target = engine.semantic if mode == "semantic" else engine
+    if target is None:
+        raise HTTPException(503, "Semantic search needs data/glove.6B.100d.txt. Add the file and restart.")
+    response = target.search(q, page=page, page_size=PAGE_SIZE)
     results = []
 
     for item in response["results"]:
@@ -45,9 +54,11 @@ def search(q: str, page: int = Query(1, ge=1)):
             "authors": split_authors(paper["authors"]),
             "categories": paper["categories"],
             "date": str(paper.get("update_date") or paper.get("year") or ""),
+            **({"similarity": item["score"]} if mode == "semantic" else {}),
         })
 
     return {
+        "mode": mode,
         "results": results,
         "total": response["total"],
         "page_size": response["page_size"],
