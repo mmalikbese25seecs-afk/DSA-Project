@@ -103,6 +103,7 @@ class SearchEngine:
         self.lexicon = load_json(LEXICON)
         self.metadata = {int(key): value for key, value in load_json(METADATA).items()}
         self.reader = BarrelReader()
+        self.semantic = None
         self.added_documents = {}
         self.refresh_ranking_stats()
 
@@ -120,11 +121,18 @@ class SearchEngine:
         names = set(preprocess(value if author_only else query, is_name=True))
         stems = set(tokens)
         scores = defaultdict(float)
+        # Only titles containing every query stem can earn a phrase boost.
+        possible_phrase = None
         for word in sorted(stems | names):
             word_id = self.lexicon.get(word)
             if word_id is None:
+                if word in stems:
+                    possible_phrase = set()
                 continue
             postings = self.reader.get_postings(word_id)
+            if len(tokens) > 1 and word in stems:
+                titles = {doc for doc, title, _, _ in postings if title}
+                possible_phrase = titles if possible_phrase is None else possible_phrase & titles
             idf = math.log((len(self.metadata) + 1) / (len(postings) + 0.5))
             for doc_id, title, abstract, author in postings:
                 freq = AUTHOR_WEIGHT * author if word in names else 0
@@ -146,7 +154,7 @@ class SearchEngine:
         year = time.localtime().tm_year
         for doc_id, score in scores.items():
             paper = self.metadata[doc_id]
-            if len(tokens) > 1 and contains_phrase(preprocess(paper["title"]), tokens):
+            if possible_phrase and doc_id in possible_phrase and contains_phrase(preprocess(paper["title"]), tokens):
                 score *= PHRASE_BOOST
             published = str(paper.get("year") or "")
             versions = str(paper.get("n_versions") or "")
