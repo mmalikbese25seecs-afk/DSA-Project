@@ -2,10 +2,9 @@
 import json
 import time
 
-import numpy as np
-
-import semantic_search as semantic
-from search import SearchEngine   # change "search" if your keyword file has another name
+from add_paper import NewPapers
+from search import SearchEngine
+from semantic_search import GLOVE, SemanticIndex
 
 CANDIDATES = 50   # results taken from each method
 RRF_K = 60        # standard RRF constant
@@ -15,25 +14,19 @@ TOP_K = 10        # final results shown
 class HybridSearch:
 
     def __init__(self):
-        self.keyword = SearchEngine()
-
-        # semantic search returns this many results
-        semantic.TOP_K = CANDIDATES
-
-        self.words, self.matrix = semantic.load_glove(semantic.GLOVE)
-        self.vectors = np.load(semantic.VECTORS_FILE)
-        self.ids = np.load(semantic.IDS_FILE)
-        self.idf = semantic.load_json(semantic.IDF_FILE)
+        engine = SearchEngine()
+        if GLOVE.is_file():
+            engine.semantic = SemanticIndex(engine.metadata)
+        self.keyword = NewPapers(engine).engine
 
     def search(self, query):
         keyword_results = self.keyword.search(query, page_size=CANDIDATES)["results"]
         rankings = {"keyword": [r["doc_id"] for r in keyword_results]}
 
         # author: searches are for names, so meaning-based search is skipped
-        if not query.lower().startswith("author:"):
-            ids, _ = semantic.search(query, self.words, self.matrix, self.idf,
-                                     self.vectors, self.ids)
-            rankings["semantic"] = [int(i) for i in ids]
+        if self.keyword.semantic is not None and not query.strip().lower().startswith("author:"):
+            matches = self.keyword.semantic.search(query, page_size=CANDIDATES)
+            rankings["semantic"] = [r["doc_id"] for r in matches["results"]]
 
         # RRF: a paper gets 1 / (K + rank) from each list it appears in
         scores = {}

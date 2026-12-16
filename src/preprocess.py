@@ -3,6 +3,7 @@ import re
 import json
 from functools import lru_cache #helps to not calculate the same word again and again
 from pathlib import Path # handles file paths
+from threading import Lock
 import snowballstemmer # library for stemming words
 
 REMOVE_STOPWORDS = True # will be used to track whether to remove stopwords(the, is, are) or not 
@@ -19,10 +20,15 @@ _stemmer = snowballstemmer.stemmer("english") #creates object of stemmer class, 
 _LATEX_MATH = re.compile(r"\$[^$]*\$") # will be used to remove latex(only dollar enclosed) math expressions from the text
 _TOKEN = re.compile(r"[a-z0-9]+") # extracts lower case and numbers from the text, anything else acts as a separator
 
-# function to convert to stem form, if a word appeared multiple times it will store it once
-@lru_cache(maxsize=None)
+_stem_lock = Lock()
+
+
+# Keep recent stems without growing the cache for every new query.
+@lru_cache(maxsize=65536)
 def stem(word):
-    return _stemmer.stemWord(word)
+    # The stemmer changes its internal state while processing a word.
+    with _stem_lock:
+        return _stemmer.stemWord(word)
 
 # function that accepts string of text and returns a list of stemmed tokens, removing stopwords and short tokens
 def preprocess(text, is_name=False):

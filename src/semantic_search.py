@@ -195,21 +195,32 @@ class SemanticIndex:
         updated.vectors = np.vstack((self.vectors, vectors))
         return updated
 
+    def rank(self, query):
+        """Select the top matches and preserve dataset order for equal scores."""
+        vector = self.unit_vector(tokenize(query))
+        if vector is None:
+            return []
+
+        # Unit vectors make the dot product equal to cosine similarity.
+        scores = np.einsum("ij,j->i", self.vectors, vector)
+        if len(scores) > MAX_RESULTS:
+            cutoff = np.partition(scores, -MAX_RESULTS)[-MAX_RESULTS]
+            best = np.flatnonzero(scores > max(0, cutoff))
+            if cutoff > 0:
+                ties = np.flatnonzero(scores == cutoff)[:MAX_RESULTS - len(best)]
+                best = np.concatenate((best, ties))
+        else:
+            best = np.flatnonzero(scores > 0)
+        ranked = best[np.argsort(-scores[best], kind="stable")]
+        return list(zip(self.ids[ranked].tolist(), np.clip(scores[ranked], 0, 1).tolist()))
+
     def search(self, query, page=1, page_size=10):
         start = time.perf_counter()
-        vector = self.unit_vector(tokenize(query))
-        results = []
-        total = 0
-        if vector is not None:
-            # Unit vectors make the dot product equal to cosine similarity.
-            scores = np.einsum("ij,j->i", self.vectors, vector)
-            ranked = np.argsort(-scores, kind="stable")[:MAX_RESULTS]
-            ranked = ranked[scores[ranked] > 0]
-            total = len(ranked)
-            offset = (page - 1) * page_size
-            results = [{"doc_id": int(self.ids[i]), "score": float(np.clip(scores[i], -1, 1))}
-                       for i in ranked[offset:offset + page_size]]
-        return {"results": results, "total": total, "page_size": page_size,
+        ranked = self.rank(query)
+        offset = (page - 1) * page_size
+        results = [{"doc_id": doc_id, "score": score}
+                   for doc_id, score in ranked[offset:offset + page_size]]
+        return {"results": results, "total": len(ranked), "page_size": page_size,
                 "time_ms": (time.perf_counter() - start) * 1000}
 
 

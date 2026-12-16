@@ -1,8 +1,11 @@
 # Backend API: connects the search code to the pages in frontend/
 import json
+import time
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from threading import Lock
 from typing import Literal
+from weakref import ref
 
 from fastapi import Body, FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.staticfiles import StaticFiles
@@ -13,6 +16,7 @@ from search import BASE, SearchEngine, split_authors
 from semantic_search import GLOVE, SemanticIndex
 
 PAGE_SIZE = 10
+BLOCK_SIZE = 10 * PAGE_SIZE
 suggest_lock = Lock()
 
 
@@ -24,6 +28,7 @@ async def lifespan(app):
         if GLOVE.is_file():
             engine.semantic = SemanticIndex(engine.metadata)
         app.state.papers = NewPapers(engine)
+        del engine  # allow the original snapshot to be released after uploads
         app.state.suggester = Autocomplete()
         app.state.suggester.add_titles(
             paper["title"] for paper in app.state.papers.engine.metadata.values()
@@ -34,21 +39,37 @@ async def lifespan(app):
 app = FastAPI(lifespan=lifespan)
 
 
+@lru_cache(maxsize=256)
+def ranked_block(engine_ref, mode, query, offset):
+    """Cache IDs and scores for ten pages without keeping old indexes alive."""
+    engine = engine_ref()
+    if mode == "semantic":
+        ranked = engine.semantic.rank(query)
+        return len(ranked), ranked
+    return engine.rank(query, offset, BLOCK_SIZE, PAGE_SIZE)
+
+
 @app.get("/search")
 def search(q: str, page: int = Query(1, ge=1),
            mode: Literal["keyword", "semantic"] = "keyword"):
-    # Use one copy of the indexes for the entire request.
+    start = time.perf_counter()
+    # Each successful upload publishes a different engine, so old results cannot match.
     engine = app.state.papers.engine
-    target = engine.semantic if mode == "semantic" else engine
-    if target is None:
+    if mode == "semantic" and engine.semantic is None:
         raise HTTPException(503, "Semantic search needs data/glove.6B.100d.txt. Add the file and restart.")
-    response = target.search(q, page=page, page_size=PAGE_SIZE)
-    results = []
 
-    for item in response["results"]:
-        paper = engine.metadata[item["doc_id"]]
+    offset = (page - 1) * PAGE_SIZE
+    block = 0 if mode == "semantic" else offset // BLOCK_SIZE * BLOCK_SIZE
+    query = q.strip().lower()
+    # Avoid keeping unusually long queries in memory.
+    lookup = ranked_block if len(query) <= 512 else ranked_block.__wrapped__
+    total, ranked = lookup(ref(engine), mode, query, block)
+    first = offset - block
+    results = []
+    for doc_id, score in ranked[first:first + PAGE_SIZE]:
+        paper = engine.metadata[doc_id]
         results.append({
-            "doc_id": item["doc_id"],
+            "doc_id": doc_id,
             "id": paper["id"],
             "title": paper["title"],
             "abstract": paper["snippet"],
@@ -58,15 +79,15 @@ def search(q: str, page: int = Query(1, ge=1),
             "update_date": paper.get("update_date"),
             "n_versions": paper.get("n_versions"),
             "date": str(paper.get("update_date") or paper.get("year") or ""),
-            **({"similarity": item["score"]} if mode == "semantic" else {}),
+            **({"similarity": score} if mode == "semantic" else {}),
         })
 
     return {
         "mode": mode,
         "results": results,
-        "total": response["total"],
-        "page_size": response["page_size"],
-        "time_ms": round(response["time_ms"]),
+        "total": total,
+        "page_size": PAGE_SIZE,
+        "time_ms": round((time.perf_counter() - start) * 1000, 2),
     }
 
 
@@ -91,6 +112,7 @@ def add_papers(papers):
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
 
+    ranked_block.cache_clear()
     # Make words in the newly indexed titles available to autocomplete.
     with suggest_lock:
         app.state.suggester.add_titles(paper["title"] for paper in added)

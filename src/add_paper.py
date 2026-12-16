@@ -12,6 +12,8 @@ from tempfile import NamedTemporaryFile
 from threading import Lock
 from uuid import uuid4
 
+import numpy as np
+
 from preprocess import preprocess_doc
 
 NEW_PAPERS = Path(__file__).parent.parent / "index" / "new_papers.jsonl"
@@ -32,6 +34,14 @@ class AddedPostings:
 
     def get_postings(self, word_id):
         return self.barrels.get_postings(word_id) + list(self.postings.get(word_id, ()))
+
+    def get_columns(self, word_id):
+        columns = self.barrels.get_columns(word_id)
+        added = self.postings.get(word_id)
+        if not added:
+            return columns
+        return tuple(np.concatenate((column, extra))
+                     for column, extra in zip(columns, zip(*added)))
 
 
 class NewPapers:

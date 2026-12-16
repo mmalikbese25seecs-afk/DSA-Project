@@ -5,6 +5,8 @@ import time
 from contextlib import ExitStack # It will allow to open multiple files and ensure they are closed properly
 from pathlib import Path
 
+import numpy as np
+
 BASE = Path(__file__).parent.parent
 
 # Paths for the sources
@@ -20,6 +22,7 @@ NUM_BARRELS = 16
 # Each posting has 4 fields: document ID, title frequency, abstract frequency, and author frequency
 # Total 10 bytes per posting
 POSTING = struct.Struct("<IHHH")
+POSTING_TYPE = np.dtype([("doc", "<u4"), ("title", "<u2"), ("abstract", "<u2"), ("author", "<u2")])
 
 # function to determine which barrel a word ID belongs to based on total vocabulary size
 def barrel_of(word_id, vocab_size):
@@ -206,17 +209,20 @@ class BarrelReader:
             self.offsets = json.load(f)
     # Method to retrieve postings for a specific word ID from appropriate barrel file
     def get_postings(self, word_id):
-        """
-        Returns:
-        [(doc_id, title_freq, abstract_freq), ...]
+        """Return posting tuples in document order for barrel verification."""
+        return list(POSTING.iter_unpack(self._read(word_id)))
 
-        Results remain ordered by doc_id.
-        """
+    def get_columns(self, word_id):
+        """Read the four fields directly from the same bytes for scoring."""
+        rows = np.frombuffer(self._read(word_id), dtype=POSTING_TYPE)
+        return tuple(rows[name] for name in POSTING_TYPE.names)
+
+    def _read(self, word_id):
 
         entry = self.offsets.get(str(word_id))
 
         if entry is None:
-            return []
+            return b""
 
         bid, offset, count = entry
         # Validate that the barrel ID is within the valid range
@@ -234,7 +240,7 @@ class BarrelReader:
                 f"Incomplete barrel data for word ID {word_id}"
             )
 
-        return list(POSTING.iter_unpack(data))
+        return data
 
 # Function to verify that the postings stored in barrels match the original inverted index
 def verify_barrels():
