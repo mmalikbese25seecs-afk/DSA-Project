@@ -35,6 +35,15 @@ def make_snippet(text):
     return text[:SNIPPET_CHARS].rsplit(" ", 1)[0] + "..."
 
 
+def field_lengths(doc):
+    """Count indexed tokens consistently for the dataset and uploaded papers."""
+    return {
+        "title_len": len(doc["title_tokens"]),
+        "abstract_len": len(doc["abstract_tokens"]),
+        "author_len": len(doc["author_tokens"]),
+    }
+
+
 def read_paper(entry, expected_id):
     """Read one record from the dataset for the paper details view."""
     position, length = entry
@@ -98,10 +107,7 @@ def build_metadata():
                 "year": doc["year"],
                 "update_date": doc["update_date"],
                 "n_versions": doc["n_versions"],
-
-                # Use the indexed token counts for BM25F normalization.
-                "title_len": len(doc["title_tokens"]),
-                "abstract_len": len(doc["abstract_tokens"]),
+                **field_lengths(doc),
             }
 
             if doc_id % 20000 == 0:

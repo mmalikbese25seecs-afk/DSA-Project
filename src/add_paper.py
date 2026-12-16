@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from build_metadata import field_lengths
 from preprocess import preprocess_doc
 
 NEW_PAPERS = Path(os.getenv("PAPERTRAIL_UPLOAD_DIR", Path(__file__).parent.parent / "index")) / "new_papers.jsonl"
@@ -138,8 +139,7 @@ class NewPapers:
             keyword.metadata[doc_id] = {
                 **summary,
                 "snippet": snippet,
-                "title_len": len(doc["title_tokens"]),
-                "abstract_len": len(doc["abstract_tokens"]),
+                **field_lengths(doc),
             }
 
         for word_id, added in new_postings.items():

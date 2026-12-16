@@ -34,6 +34,9 @@ RECENCY_WEIGHT = 0.3
 VERSION_WEIGHT = 0.15
 # BM25 parameters that will be used to calculate the term frequency
 BM25_K1 = 1.5
+TITLE_B = 0.75
+ABSTRACT_B = 0.75
+AUTHOR_B = 0.75
 PHRASE_BOOST = 1.5
 
 # ---------- Utility functions ----------
@@ -65,15 +68,8 @@ def format_authors(authors, limit=3):
 
     return preview, len(author_list)
 
-# function to calculate BM25-style term frequency
-# to make sure that the term frequency does not grow linearly with the number of occurrences
 def bm25_tf(freq, k1=BM25_K1):
-    """
-    Calculate the BM25-style term-frequency saturation component.
-
-    This is not complete BM25 because it does not use document-length
-    normalization.
-    """
+    """Apply BM25 saturation after field-length normalization."""
     if np.isscalar(freq) and freq <= 0:
         return 0.0
 
@@ -113,6 +109,10 @@ class SearchEngine:
         self.metadata = {
             int(k): v for k, v in load_json(METADATA).items()
         }
+        # Older indexes stored the full author text but omitted its token count.
+        for paper in self.metadata.values():
+            if "author_len" not in paper:
+                paper["author_len"] = len(preprocess(paper.get("authors"), is_name=True))
 
         self.doc_offsets = {
             int(k): v for k, v in load_json(DOC_OFFSETS).items()
@@ -125,11 +125,29 @@ class SearchEngine:
         self.refresh_ranking_stats()
 
     def refresh_ranking_stats(self):
-        """Update the document count and boosts after adding papers."""
+        """Recompute corpus statistics on startup and after each upload batch."""
         self.num_docs = len(self.metadata)
 
         # calculate metadata boosts once instead of during every query
         self.boost = self._build_boosts()
+        self.title_norm = self._field_norm("title_len", TITLE_B)
+        self.abstract_norm = self._field_norm("abstract_len", ABSTRACT_B)
+        self.author_norm = self._field_norm("author_len", AUTHOR_B)
+
+    def _field_norm(self, key, b):
+        """Precompute BM25 denominators by document ID, excluding gaps from the mean."""
+        lengths = np.full(len(self.boost), np.nan)
+        for doc_id, paper in self.metadata.items():
+            if key in paper:
+                lengths[doc_id] = paper[key]
+
+        known = np.isfinite(lengths)
+        norms = np.ones_like(lengths)
+        if known.any():
+            average = lengths[known].mean()
+            if average > 0:
+                norms[known] = 1 - b + b * lengths[known] / average
+        return norms
 
     # ---------- Metadata boosts ----------
     # calculates recency and version boosts for every document
@@ -287,13 +305,13 @@ class SearchEngine:
             if not len(ids):
                 continue
             idf = math.log(1 + self.num_docs / len(ids))
-            if forced:
-                score = AUTHOR_WEIGHT * bm25_tf(author)
-            else:
-                # Apply the same weights to whole frequency columns at once.
-                score = (TITLE_WEIGHT * bm25_tf(title)
-                         + ABSTRACT_WEIGHT * bm25_tf(abstract)
-                         + AUTHOR_WEIGHT * bm25_tf(author))
+            # Keep author scoring separate so author-only queries ignore content.
+            score = AUTHOR_WEIGHT * bm25_tf(author / self.author_norm[ids])
+            if not forced:
+                # BM25F saturates the combined normalized content frequency once.
+                content_tf = (TITLE_WEIGHT * title / self.title_norm[ids]
+                              + ABSTRACT_WEIGHT * abstract / self.abstract_norm[ids])
+                score += bm25_tf(content_tf)
                 matched[ids] += (title > 0) | (abstract > 0)
                 if check_phrase:
                     titles = set(ids[title > 0].tolist())
