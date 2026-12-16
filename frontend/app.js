@@ -139,6 +139,38 @@ if (form) {
   const clear = document.getElementById("clear");
   const status = document.getElementById("status");
   const out = document.getElementById("results");
+  const overview = document.getElementById("overview");
+  const body = document.getElementById("overview-body");
+  const fold = document.getElementById("fold");
+  fold.onclick = () => {
+    body.hidden = !body.hidden;
+    fold.setAttribute("aria-expanded", String(!body.hidden));
+    fold.setAttribute("aria-label", (body.hidden ? "Expand" : "Collapse") + " research overview");
+  };
+
+  async function showOverview(query, results, signal) {
+    if (signal.aborted) return;
+    const params = new URLSearchParams({ q: query });
+    for (const paper of results.slice(0, 6)) params.append("ids", paper.doc_id);
+    try {
+      const response = await fetch("/overview?" + params, { signal, priority: "low" });
+      if (!response.ok) return;
+      const rows = await response.json();
+      if (signal.aborted || rows.length < 2) return;
+      const excerpts = [], sources = [];
+      rows.forEach(({ doc_id, sentence }, i) => {
+        const paper = results.find(p => p.doc_id === doc_id);
+        const url = "paper.html?doc=" + Number(doc_id);
+        const title = esc(paper.title);
+        excerpts.push(`<p>${esc(sentence)} <a class="cite" href="${url}" title="${title}" aria-label="Source ${i+1}: ${title}">${i+1}</a></p>`);
+        sources.push(`<a class="source" href="${url}"><span>${i+1}</span>${title}${icon("forward")}</a>`);
+      });
+      body.innerHTML = excerpts.join("") + `<details><summary>View ${rows.length} sources</summary>${sources.join("")}</details>`;
+      overview.hidden = false;
+    } catch {
+      // Optional excerpts must never replace or interrupt the search results.
+    }
+  }
   const pager = document.getElementById("pager");
   const info = document.getElementById("page-info");
   const help = document.getElementById("search-help");
@@ -165,6 +197,7 @@ if (form) {
   }
 
   function resetResults() {
+    overview.hidden = true;
     searchRequest?.abort();
     window.MathJax?.typesetClear?.([out]);
     out.replaceChildren();
@@ -191,6 +224,7 @@ if (form) {
     document.title = query + " | ScholarSearch";
     history.replaceState(null, "", "?" + new URLSearchParams({q: query, page, mode: mode()}));
     status.textContent = "Searching…";
+    overview.hidden = true;
     window.MathJax?.typesetClear?.([out]);
     out.replaceChildren();
     pager.hidden = true;
@@ -206,6 +240,10 @@ if (form) {
       status.textContent = `${count} ${data.total === 1 ? "paper" : "papers"} · ${data.time_ms} ms`;
       if (data.results.length) {
         renderPapers(out, data.results, terms(query));
+        if (page === 1 && data.results.length > 1 && !/^author:/i.test(query)) {
+          requestAnimationFrame(() => requestAnimationFrame(() =>
+            showOverview(query, data.results, request.signal)));
+        }
       } else {
         out.innerHTML = `<li class="empty">${icon("search")}<h2>No papers found</h2>
           <p>Try fewer words, check the spelling, or switch search mode.</p></li>`;

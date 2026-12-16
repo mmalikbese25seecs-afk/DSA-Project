@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 
 from add_paper import NewPapers, lock_upload_file
 from autocomplete import Autocomplete
+from overview import extract
 from search import BASE, SearchEngine, split_authors
 from semantic_search import GLOVE, SemanticIndex
 
@@ -116,6 +117,19 @@ def search(q: str = Query(..., max_length=512), page: int = Query(1, ge=1),
         "page_size": PAGE_SIZE,
         "time_ms": round((time.perf_counter() - start) * 1000, 2),
     }
+
+
+@lru_cache(maxsize=128)
+def overview_for(engine_ref, query, ids):
+    engine = engine_ref()
+    papers = [engine.get_document(doc) for doc in ids]
+    return extract(query, [p for p in papers if p])
+
+
+@app.get("/overview")
+def overview(q: str = Query(..., max_length=512), ids: list[int] = Query(..., max_length=6)):
+    engine = app.state.papers.engine
+    return overview_for(ref(engine), q.lower(), tuple(dict.fromkeys(ids)))
 
 
 @app.get("/papers/{doc_id}")

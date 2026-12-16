@@ -90,6 +90,34 @@ h1, h2 { font-family: var(--serif); text-wrap: pretty; font-weight: 500; line-he
 .showing-results .combo { box-shadow: 0 3px 12px #1a30520b }
 #status { color: var(--muted); font-size: 14px; margin: 25px 0 12px; font-variant-numeric: tabular-nums }
 #status:empty { margin: 0 }
+#overview {
+  position: relative; isolation: isolate; overflow: hidden; margin: 16px 0 26px;
+  border: 1px solid var(--edge); border-radius: 18px; padding: 18px clamp(16px, 3vw, 26px);
+  background: linear-gradient(130deg, var(--tint), var(--surface) 84%);
+}
+#overview::before {
+  content: ""; position: absolute; z-index: -1; inset: 0 0 auto auto; width: min(48%, 355px); height: 90px;
+  background: repeating-radial-gradient(ellipse at 80% -90%, transparent 0 7px, var(--accent) 8px, transparent 9px);
+  mask-image: linear-gradient(205deg, #000, transparent 70%); opacity: .24;
+}
+.overview-head { display: flex; align-items: center; gap: 12px }
+.overview-head > .icon { color: var(--accent); width: 25px; height: 25px; stroke-width: 1.6 }
+.overview-head h2 { font: 500 clamp(22px, 4vw, 28px)/1.2 var(--serif); letter-spacing: -.03em }
+#fold { margin-left: auto; border-radius: 50%; width: 34px; height: 34px; flex: none; color: var(--accent); background: var(--surface); border: 1px solid var(--line) }
+#fold[aria-expanded="false"] { transform: rotate(180deg) }
+#overview-body p { line-height: 1.62; margin-top: 12px; overflow-wrap: anywhere; text-wrap: pretty }
+.cite, .source span { display: inline-grid; place-items: center; background: var(--surface); color: var(--accent); border: 1px solid var(--edge); font: 600 12px/1 system-ui; border-radius: 50%; width: 20px; height: 20px; vertical-align: .12em }
+.cite:hover, #fold:hover { background: var(--primary); color: white }
+#overview details { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 13px }
+#overview summary { color: var(--accent); cursor: pointer; font-size: 14px; font-weight: 600 }
+#overview summary::after { content: "Selected excerpts from abstracts"; float: right; font-weight: 400; color: var(--muted); font-size: 13px }
+.source { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; margin-top: 12px; font-size: 14px; overflow-wrap: anywhere }
+.source:hover { text-decoration: underline }
+@media(max-width: 530px) {
+  #overview summary::after { display: block; float: none; margin-top: 4px }
+  .overview-head { gap: 7px }
+  #overview-body p { font-size: 15px }
+}
 .results { list-style: none; padding: 0 }
 .result { border-top: 1px solid var(--line); position: relative; overflow-wrap: anywhere }
 .result a { display: block; padding: 26px 0 27px; color: var(--ink) }
