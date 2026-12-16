@@ -48,11 +48,15 @@ def search(q: str, page: int = Query(1, ge=1),
     for item in response["results"]:
         paper = engine.metadata[item["doc_id"]]
         results.append({
+            "doc_id": item["doc_id"],
             "id": paper["id"],
             "title": paper["title"],
             "abstract": paper["snippet"],
             "authors": split_authors(paper["authors"]),
             "categories": paper["categories"],
+            "year": paper.get("year"),
+            "update_date": paper.get("update_date"),
+            "n_versions": paper.get("n_versions"),
             "date": str(paper.get("update_date") or paper.get("year") or ""),
             **({"similarity": item["score"]} if mode == "semantic" else {}),
         })
@@ -64,6 +68,15 @@ def search(q: str, page: int = Query(1, ge=1),
         "page_size": response["page_size"],
         "time_ms": round(response["time_ms"]),
     }
+
+
+@app.get("/papers/{doc_id}")
+def paper_details(doc_id: int):
+    # Read the complete paper only when a search result is opened.
+    paper = app.state.papers.engine.get_document(doc_id)
+    if paper is None:
+        raise HTTPException(404, "Paper not found.")
+    return paper
 
 
 @app.get("/autocomplete")
