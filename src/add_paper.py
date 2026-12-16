@@ -16,7 +16,7 @@ import numpy as np
 
 from preprocess import preprocess_doc
 
-NEW_PAPERS = Path(__file__).parent.parent / "index" / "new_papers.jsonl"
+NEW_PAPERS = Path(os.getenv("PAPERTRAIL_UPLOAD_DIR", Path(__file__).parent.parent / "index")) / "new_papers.jsonl"
 
 
 def as_text(value, separator=" "):
@@ -62,6 +62,9 @@ class NewPapers:
 
     def add(self, papers):
         with self.lock:
+            maximum = int(os.getenv("PAPERTRAIL_MAX_ADDED", "0"))
+            if maximum and len(self.engine.added_documents) + len(papers) > maximum:
+                raise ValueError("The demo has reached its storage limit for added papers.")
             return self._add(papers, save=True)
 
     def _add(self, papers, save):

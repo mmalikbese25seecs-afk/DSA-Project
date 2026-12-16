@@ -157,13 +157,22 @@ def build_index(metadata):
 
 
 class SemanticIndex:
-    def __init__(self, metadata):
+    def __init__(self, metadata, *, prebuilt=False):
+        # A release validates its cache when packaged. The runtime needs no raw GloVe.
+        if not prebuilt:
+            self._ensure_current(metadata)
+        self._load()
+
+    @staticmethod
+    def _ensure_current(metadata):
         current = False
         if INDEX.exists():
             with np.load(INDEX, allow_pickle=False) as cache:
                 current = cache["stamp"].item() == signature()
         if not current:
             build_index(metadata)
+
+    def _load(self):
         with np.load(INDEX, allow_pickle=False) as cache:
             self.words = {word: i for i, word in enumerate(cache["vocabulary"].item().splitlines())}
             self.matrix = cache["matrix"]

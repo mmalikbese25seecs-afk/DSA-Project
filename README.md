@@ -2,8 +2,61 @@
 
 A DSA course project that builds a search engine over ~100,000 arXiv computer science papers. *Papertrail* is a play on "paper trail": following a trail of papers to find what you need.
 
-> **Current phase: Phase 2 (author indexing and barrel storage).**
-> This README is updated at the end of each phase. See the [Progress Log](#progress-log) for what changed and when.
+## Run Papertrail
+
+Use Python 3.12 and install the packages in `requirements.txt`. Place the arXiv dataset at `data/arxiv_cs_100k.jsonl` and the unzipped 100-dimensional GloVe file at `data/glove.6B.100d.txt`. From the project root, build the full indexes once and start the server.
+
+```bash
+python -m pip install -r requirements.txt
+python src/lexicon.py
+python src/forward_index.py
+python src/inverted_index.py
+python src/barrels.py
+python src/build_metadata.py
+python src/semantic_search.py
+python -m uvicorn server:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+Open [Papertrail](http://127.0.0.1:8000/). On later runs, only the last command is needed. Keep one server worker because the application holds an exclusive lock on its upload file. Rebuild all indexes if the original dataset changes. Leave the dataset, vectors, virtual environment and generated `index/` directory out of Git.
+
+Select a result or press Enter while it has focus to open the paper on its own page. The page shows the title, all authors, categories, paper ID, year, update date, version count and full abstract. Use **Back to results** to return to the search. Both search modes return a `doc_id` for use with `GET /papers/{doc_id}`.
+
+### Search modes
+
+- **Keyword** is the default. It ranks matching terms in titles, abstracts and authors. Partial matches are allowed. Use `author:` followed by a name to restrict a search to authors.
+- **Semantic** finds related papers by meaning. Try [automobile](http://127.0.0.1:8000/?mode=semantic&q=automobile). The API accepts `GET /search?q=automobile&mode=semantic&page=1` and returns a cosine similarity per result. The total counts up to 100 nearest papers with positive similarity. Results are paginated ten at a time.
+
+Semantic search uses unstemmed tokens with 100-dimensional GloVe vectors. Each title term occurs four times in the paper representation. The weighted mean uses inverse document frequency, so words found in many papers contribute less. The engine subtracts the mean paper vector from each paper and query and divides each vector by its length. The dot product of those unit vectors is their cosine similarity. Unknown words are ignored. Queries with no known words return no results.
+
+The server builds `index/semantic.npz` automatically when GloVe is present and the cache is missing or out of date. Without the GloVe file, keyword search remains available and semantic requests return HTTP 503. Manual, JSON and text uploads use the original corpus weights and are indexed before publication. The server replays `index/new_papers.jsonl` on restart. Papers with no known GloVe terms are only available through keyword search.
+
+Run `python src/hybrid_search.py` for the command-line hybrid search. It combines the keyword and semantic rankings using reciprocal rank fusion. It uses keyword search alone for author queries or if GloVe is unavailable.
+
+### Search performance and caching
+
+Keyword search reads the four frequency and ID columns from the requested binary postings using NumPy. It checks phrase order only for titles containing all query stems. Semantic search finds the top 100 scores before sorting them. Papers with equal similarity keep their dataset order.
+
+The API keeps up to 256 recently used blocks of rankings in memory. Each block contains at most 100 document IDs and scores, enough for ten pages. The key includes the current index, search mode, lowercased query with outer whitespace removed, and block offset. Queries longer than 512 characters bypass this cache. The first search after a restart or successful upload computes a new ranking. Searches already in progress can finish on the previous index.
+
+Run `python -m unittest discover -s tests -v` to check ranking, cache reuse, uploads, and full paper retrieval. The tests use temporary data. To measure request time, compare first and repeat HTTP requests separately. The API's `time_ms` measures server processing before JSON serialization and network transfer.
+
+### Azure deployment
+
+The Azure app uses the Free F1 Linux plan in UAE North, Python 3.12 and one Uvicorn worker. This folder is the release source. The nested Git checkout is separate. Git pushes and local edits do not publish automatically.
+
+For a frontend update, edit the files under `frontend/` beside this README. From this directory in PowerShell, run `./azure/publish.ps1` with a signed-in Azure CLI and Python 3.12. The script packages the frontend, API and startup file, deploys them to the existing app, then checks both search modes. The app may briefly restart. Use `-AzureCli` or `-Python` to supply executable paths.
+
+The release uses the prebuilt semantic index. The corpus and indexes live under `/home/data/papertrail/corpus`. Added papers are stored separately in `/home/data/papertrail/uploads/new_papers.jsonl`. Back up uploads before replacing or deleting the app. The local server still uses the original paths by default.
+
+Public uploads share a limit of 10 requests per minute, with 128 KiB including form data and 10 papers per request. The Azure demo caps additions at 500 papers. The rate window resets on restart. Uploaded records are immediately public and are not moderated.
+
+### Deployment checklist
+
+- Use one Uvicorn process and one app instance for this file-backed upload store. The startup command is `python -m uvicorn server:app --app-dir src --host 0.0.0.0 --port 8000 --workers 1` when the host routes traffic to port 8000.
+- Keep `index/` writable and persist `index/new_papers.jsonl` across restarts and releases. Keep a backup of uploads before replacing any deployment files.
+- The prepared archive includes the dataset, GloVe and runtime indexes. Install the requirements before startup. If extraction changes source timestamps, run `python src/semantic_search.py` before starting the server to rebuild the semantic cache.
+- The public demo accepts unauthenticated uploads. Check the size and rate limits before changing the hosting plan or worker count.
+- Check `/search?q=graph`, `/search?q=graph&mode=semantic`, `/autocomplete?prefix=gra` and `/paper.html?doc=2` on the target host.
 
 ## Phase 1 Summary
 
@@ -47,7 +100,7 @@ What Phase 2 adds:
 
 > **Note:** the forward index and posting formats changed in Phase 2, so any index built before the author update must be deleted and rebuilt. Old files will fail with "Invalid posting format".
 
-Search, ranking and the backend are planned for later phases.
+The FastAPI server serves the search interface, autocomplete and document uploads.
 
 ## Project Structure
 
@@ -59,11 +112,18 @@ DSA-Project/
 │   ├── forward_index.py    # builds index/forward_index.txt
 │   ├── inverted_index.py   # builds index/inverted_index.txt
 │   ├── barrels.py          # builds and verifies index/barrels/
-│   └── build_metadata.py   # builds documents.jsonl, doc_offsets.json, doc_metadata.json
+│   ├── build_metadata.py   # builds dataset_offsets.json and doc_metadata.json
+│   ├── search.py           # keyword retrieval and ranking
+│   ├── semantic_search.py  # GloVe index and cosine retrieval
+│   ├── hybrid_search.py    # combines keyword and semantic rankings in the terminal
+│   ├── autocomplete.py     # prefix suggestions
+│   ├── add_paper.py        # incremental indexing
+│   └── server.py           # FastAPI backend
 ├── frontend/
 │   ├── index.html          # search page
+│   ├── paper.html          # full paper details
 │   ├── add.html            # add-paper page
-│   ├── app.js              # UI logic + mock data
+│   ├── app.js              # UI and API requests
 │   └── style.css
 ├── create_sample.py        # extracts a 1,000-paper sample from the full dataset
 ├── requirements.txt
@@ -78,7 +138,7 @@ cd DSA-Project
 pip install -r requirements.txt
 ```
 
-Requires Python 3 and `snowballstemmer`.
+The commands above assume an activated Python environment.
 
 ### Dataset
 
@@ -116,8 +176,8 @@ Output goes to `index/` (git-ignored):
 | `inverted_index.txt` | `word_id` TAB `doc_id:title_freq:abstract_freq:author_freq, ...` |
 | `barrels/barrel_00.bin` ... `barrel_15.bin` | Binary postings, 10 bytes each (`<IHHH`) |
 | `barrels/offsets.json` | Position of each word's postings within its barrel |
-| `documents.jsonl` | Full paper records, one per line |
-| `doc_offsets.json` | Byte position and length of each paper in `documents.jsonl` |
+| `dataset_offsets.json` | Byte position and length of each paper in the original dataset |
+| `semantic.npz` | GloVe vocabulary, word vectors, IDF weights, center, paper IDs and normalized paper vectors |
 | `doc_metadata.json` | Title, authors, categories and a 300-character abstract snippet per paper |
 
 Documents with no searchable abstract tokens are skipped. Document ID = line number in the dataset, starting from 1.
@@ -126,7 +186,7 @@ Documents with no searchable abstract tokens are skipped. Document ID = line num
 
 - [x] **Phase 1:** lexicon and indexing
 - [x] **Phase 2:** author indexing and barrel storage
-- [ ] **Phase 3:** *(to be updated)*
+- [x] **Phase 3:** keyword and semantic search, autocomplete and uploads
 
 ## Progress Log
 

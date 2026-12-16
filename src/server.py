@@ -1,13 +1,16 @@
 # Backend API: connects the search code to the pages in frontend/
 import json
+import os
 import time
+from collections import deque
 from contextlib import asynccontextmanager
 from functools import lru_cache
 from threading import Lock
 from typing import Literal
 from weakref import ref
 
-from fastapi import Body, FastAPI, File, HTTPException, Query, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from add_paper import NewPapers, lock_upload_file
@@ -25,7 +28,9 @@ async def lifespan(app):
     # Keep one writer for the upload file, including terminal additions.
     with lock_upload_file():
         engine = SearchEngine()
-        if GLOVE.is_file():
+        if os.getenv("PAPERTRAIL_PREBUILT") == "1":
+            engine.semantic = SemanticIndex(engine.metadata, prebuilt=True)
+        elif GLOVE.is_file():
             engine.semantic = SemanticIndex(engine.metadata)
         app.state.papers = NewPapers(engine)
         del engine  # allow the original snapshot to be released after uploads
@@ -37,6 +42,28 @@ async def lifespan(app):
 
 
 app = FastAPI(lifespan=lifespan)
+
+# One worker serves the demo. A site-wide cap also covers clients behind proxies.
+upload_times = deque()
+MAX_REQUEST = 128 * 1024
+
+
+@app.middleware("http")
+async def limit_uploads(request: Request, call_next):
+    if request.method == "POST" and request.url.path.startswith("/add/"):
+        size = request.headers.get("content-length")
+        if size is None or "transfer-encoding" in request.headers:
+            return JSONResponse({"detail": "A fixed upload size is required."}, status_code=411)
+        if not size.isdecimal() or len(size) > 10 or int(size) > MAX_REQUEST:
+            return JSONResponse({"detail": "Upload requests must fit within 128 KiB."}, status_code=413)
+        now = time.monotonic()
+        while upload_times and upload_times[0] <= now - 60:
+            upload_times.popleft()
+        if len(upload_times) >= 10:
+            return JSONResponse({"detail": "Upload limit reached. Try again in a minute."},
+                                status_code=429, headers={"Retry-After": "60"})
+        upload_times.append(now)
+    return await call_next(request)
 
 
 @lru_cache(maxsize=256)
@@ -50,7 +77,7 @@ def ranked_block(engine_ref, mode, query, offset):
 
 
 @app.get("/search")
-def search(q: str, page: int = Query(1, ge=1),
+def search(q: str = Query(..., max_length=512), page: int = Query(1, ge=1),
            mode: Literal["keyword", "semantic"] = "keyword"):
     start = time.perf_counter()
     # Each successful upload publishes a different engine, so old results cannot match.
@@ -107,6 +134,21 @@ def autocomplete(prefix: str):
 
 
 def add_papers(papers):
+    if len(papers) > 10:
+        raise HTTPException(413, "Upload at most 10 papers at once.")
+    for paper in papers:
+        if isinstance(paper, dict):
+            for key, limit in (("title", 500), ("abstract", 12000), ("authors", 3000),
+                               ("categories", 500), ("id", 200), ("year", 10),
+                               ("update_date", 32), ("n_versions", 10)):
+                if len(str(paper.get(key, ""))) > limit:
+                    raise HTTPException(413, f"{key} exceeds {limit} characters.")
+            for key in ("year", "n_versions"):
+                value = paper.get(key)
+                if value is not None and value != "" and not str(value).isdecimal():
+                    raise HTTPException(400, f"{key} must be a whole number.")
+            if paper.get("update_date") is not None and not isinstance(paper["update_date"], str):
+                raise HTTPException(400, "update_date must be a string.")
     try:
         added = app.state.papers.add(papers)
     except ValueError as error:
