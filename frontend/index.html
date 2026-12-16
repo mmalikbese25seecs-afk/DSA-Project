@@ -1,46 +1,81 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Papertrail: search computer science papers</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:wght@600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ScholarSearch | Computer science papers</title>
+  <link rel="icon" href="scholar.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="home">
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="index.html">Papertrail</a>
-  <nav aria-label="Main"><a href="index.html" aria-current="page">Search</a><a href="add.html">Add paper</a></nav>
+  <div class="bar">
+    <a class="brand" href="index.html"><img src="scholar.svg" width="40" height="40" alt="">ScholarSearch</a>
+    <nav aria-label="Main">
+      <a href="index.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg>Search</a>
+      <a href="saved.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#bookmark"/></svg>Saved</a>
+      <a class="add-link" href="add.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Add paper</a>
+    </nav>
+  </div>
 </header>
-<main id="main">
-  <h1>Search computer science papers</h1>
-  <p class="lead" id="search-help">Multi-word searches require every word in the title or abstract, in any order. For names, use author: followed by the name.</p>
-  <fieldset class="modes">
-    <legend class="sr">Search mode</legend>
-    <label><input type="radio" name="mode" value="keyword" checked> Keyword</label>
-    <label><input type="radio" name="mode" value="semantic"> Semantic</label>
-  </fieldset>
+<main id="main" class="search-page">
+  <div class="intro">
+    <h1>Discover <em>research</em></h1>
+    <p>Explore 100,000 computer science papers from arXiv.</p>
+  </div>
   <form id="search-form" role="search">
+    <div class="search-options">
+      <fieldset class="modes">
+        <legend class="sr">Search mode</legend>
+        <label><input type="radio" name="mode" value="keyword" checked>
+          <span><svg class="icon" aria-hidden="true"><use href="icons.svg#keyword"/></svg>Keyword</span>
+        </label>
+        <label><input type="radio" name="mode" value="semantic">
+          <span><svg class="icon" aria-hidden="true"><use href="icons.svg#semantic"/></svg>Semantic</span>
+        </label>
+      </fieldset>
+      <button type="button" class="tips" id="tips" aria-haspopup="dialog"><svg class="icon" aria-hidden="true"><use href="icons.svg#tips"/></svg>Search tips</button>
+    </div>
+    <p class="sr" id="search-help" aria-live="polite">Multi-word searches require every word in the title or abstract. For names, type author: followed by a name.</p>
     <div class="combo">
+      <svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg>
       <label class="sr" for="q">Search papers</label>
-      <input id="q" type="search" autocomplete="off" aria-describedby="search-help" placeholder="e.g. graph neural networks"
+      <input id="q" type="search" autocomplete="off" aria-describedby="search-help"
+        maxlength="512" placeholder="Search by title, keywords, or author…" enterkeyhint="search"
         role="combobox" aria-expanded="false" aria-controls="suggestions" aria-autocomplete="list">
+      <button type="button" id="clear" aria-label="Clear search" hidden><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button>
+      <button class="primary" type="submit">Search <svg class="icon" aria-hidden="true"><use href="icons.svg#forward"/></svg></button>
       <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
     </div>
-    <button type="submit">Search</button>
+    <div class="examples">
+      <span>Try</span>
+      <button type="button">Machine learning</button>
+      <button type="button">Quantum computing</button>
+      <button type="button">Graph theory</button>
+    </div>
   </form>
-  <p id="status" aria-live="polite"></p>
+  <p id="status" role="status"></p>
   <ol id="results" class="results"></ol>
   <nav id="pager" class="pager" aria-label="Pagination" hidden>
-    <button type="button" class="ghost" id="prev">Previous</button>
+    <button type="button" class="outline" id="prev"><svg class="icon" aria-hidden="true"><use href="icons.svg#back"/></svg> Previous</button>
     <span id="page-info"></span>
-    <button type="button" class="ghost" id="next">Next</button>
+    <button type="button" class="outline" id="next">Next <svg class="icon" aria-hidden="true"><use href="icons.svg#forward"/></svg></button>
   </nav>
 </main>
+<dialog id="guide" aria-labelledby="tips-title">
+  <form method="dialog"><button aria-label="Close tips"><svg class="icon" aria-hidden="true"><use href="icons.svg#close"/></svg></button></form>
+  <h2 id="tips-title">Search tips</h2>
+  <h3>Keyword</h3>
+  <p>For multiple words, every word must appear in the title or abstract, in any order. Try <strong>graph neural networks</strong>. Use fewer words to broaden the results.</p>
+  <h3>Author</h3>
+  <p>In Keyword mode, type <strong>author:Ali</strong> to search names. You can use a full name or a surname.</p>
+  <h3>Semantic</h3>
+  <p>Find up to 100 related papers by meaning. For example, <strong>automobile</strong> can also find papers about cars.</p>
+</dialog>
 <script>
   window.MathJax = {
+    startup: { typeset: false },
     tex: {
       inlineMath: [['$', '$'], ['\\(', '\\)']],
       displayMath: [['$$', '$$'], ['\\[', '\\]']],
@@ -48,8 +83,8 @@
     }
   };
 </script>
-<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<script async id="mathjax" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<div class="sr" role="status" id="notice"></div>
 <script src="app.js"></script>
-
 </body>
 </html>

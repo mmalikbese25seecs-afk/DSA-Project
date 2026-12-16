@@ -1,25 +1,34 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Paper | Papertrail</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:wght@600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Paper | ScholarSearch</title>
+  <link rel="icon" href="scholar.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="detail">
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="index.html">Papertrail</a>
-  <nav aria-label="Main"><a href="index.html">Search</a><a href="add.html">Add paper</a></nav>
+  <div class="bar">
+    <a class="brand" href="index.html"><img src="scholar.svg" width="40" height="40" alt="">ScholarSearch</a>
+    <nav aria-label="Main">
+      <a href="index.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg>Search</a>
+      <a href="saved.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#bookmark"/></svg>Saved</a>
+      <a class="add-link" href="add.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Add paper</a>
+    </nav>
+  </div>
 </header>
-<main id="main">
-  <a class="back" id="back" href="index.html">← Back to search</a>
+<main id="main" class="page">
+  <div class="paper-tools">
+    <a class="back" id="back" href="index.html">← Back to search</a>
+    <button class="outline" id="save-paper" hidden></button>
+  </div>
   <article class="paper" id="paper" aria-live="polite">Loading paper…</article>
 </main>
 <script>
   window.MathJax = {
+    startup: { typeset: false },
     tex: {
       inlineMath: [['$', '$'], ['\\(', '\\)']],
       displayMath: [['$$', '$$'], ['\\[', '\\]']],
@@ -27,7 +36,8 @@
     }
   };
 </script>
-<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<script async id="mathjax" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<div class="sr" role="status" id="notice"></div>
 <script src="app.js"></script>
 </body>
 </html>

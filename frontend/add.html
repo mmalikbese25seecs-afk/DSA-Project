@@ -1,59 +1,76 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Add a paper | Papertrail</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=Source+Serif+4:wght@600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add a paper | ScholarSearch</title>
+  <link rel="icon" href="scholar.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="add">
 <a class="skip" href="#main">Skip to content</a>
 <header class="top">
-  <a class="brand" href="index.html">Papertrail</a>
-  <nav aria-label="Main"><a href="index.html">Search</a><a href="add.html" aria-current="page">Add paper</a></nav>
-</header>
-<main id="main">
-  <h1>Add a paper</h1>
-  <p class="lead">Added papers are public and searchable. Only submit material you can share.</p>
-  <p class="hint">Up to 10 papers per request, 128 KiB including form data. The site accepts 10 uploads per minute.</p>
-  <div class="tabs" role="tablist" aria-label="How to add">
-    <button role="tab" id="t-json" aria-controls="p-json" aria-selected="true">JSON file</button>
-    <button role="tab" id="t-text" aria-controls="p-text" aria-selected="false" tabindex="-1">Text file</button>
-    <button role="tab" id="t-manual" aria-controls="p-manual" aria-selected="false" tabindex="-1">Enter manually</button>
+  <div class="bar">
+    <a class="brand" href="index.html"><img src="scholar.svg" width="40" height="40" alt="">ScholarSearch</a>
+    <nav aria-label="Main">
+      <a href="index.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg>Search</a>
+      <a href="saved.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#bookmark"/></svg>Saved</a>
+      <a class="add-link" href="add.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Add paper</a>
+    </nav>
   </div>
-
-  <section class="panel" id="p-json" role="tabpanel" aria-labelledby="t-json">
-    <form data-kind="json">
-      <label for="f-json">JSON file (same format as the dataset)</label>
-      <input id="f-json" name="file" type="file" accept=".json,.jsonl" required>
-      <p class="hint">One paper or a list of papers with id, title, abstract, authors and categories.</p>
-      <p><button type="submit">Add papers</button></p>
-    </form>
-  </section>
-
-  <section class="panel" id="p-text" role="tabpanel" aria-labelledby="t-text" hidden>
-    <form data-kind="text">
-      <label for="f-text">Text file (.txt)</label>
-      <input id="f-text" name="file" type="file" accept=".txt" required>
-      <p class="hint">First line is the title. The rest is the abstract.</p>
-      <p><button type="submit">Add paper</button></p>
-    </form>
-  </section>
-
-  <section class="panel" id="p-manual" role="tabpanel" aria-labelledby="t-manual" hidden>
-    <form data-kind="manual">
-      <label for="m-title">Title</label><input id="m-title" name="title" required>
-      <label for="m-abs">Abstract</label><textarea id="m-abs" name="abstract" rows="6" required></textarea>
-      <label for="m-auth">Authors</label><input id="m-auth" name="authors" placeholder="Ada Lovelace, Alan Turing">
-      <p class="hint">Separate names with commas.</p>
-      <label for="m-cat">Categories</label><input id="m-cat" name="categories" placeholder="cs.AI, cs.LG">
-      <p><button type="submit">Add paper</button></p>
-    </form>
-  </section>
-  <div id="msg" class="msg" role="status" hidden></div>
+</header>
+<main id="main" class="page">
+  <h1>Add a paper</h1>
+  <p class="lead">Papers become public and searchable. Only submit material you can share.</p>
+  <div class="uploader">
+    <div class="tabs" role="tablist" aria-label="How to add">
+      <button role="tab" id="t-json" aria-controls="p-json" aria-selected="true"><svg class="icon" aria-hidden="true"><use href="icons.svg#code"/></svg>JSON file</button>
+      <button role="tab" id="t-text" aria-controls="p-text" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="icons.svg#file"/></svg>Text file</button>
+      <button role="tab" id="t-manual" aria-controls="p-manual" aria-selected="false" tabindex="-1"><svg class="icon" aria-hidden="true"><use href="icons.svg#edit"/></svg>Enter manually</button>
+    </div>
+    <section class="panel" id="p-json" role="tabpanel" aria-labelledby="t-json">
+      <form data-kind="json">
+        <label class="file-picker" for="f-json">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#upload"/></svg>
+          <strong>Choose a JSON file</strong>
+          <span>.json or .jsonl</span>
+          <input id="f-json" name="file" type="file" accept=".json,.jsonl" required aria-describedby="hint-json">
+        </label>
+        <p class="hint" id="hint-json">Include a title and abstract for each paper. Add authors, categories and an ID if available. Upload one record, a list, or one JSON object per line.</p>
+        <button class="primary" type="submit">Add papers <svg class="icon" aria-hidden="true"><use href="icons.svg#forward"/></svg></button>
+      </form>
+    </section>
+    <section class="panel" id="p-text" role="tabpanel" aria-labelledby="t-text" hidden>
+      <form data-kind="text">
+        <label class="file-picker" for="f-text">
+          <svg class="icon" aria-hidden="true"><use href="icons.svg#upload"/></svg>
+          <strong>Choose a text file</strong>
+          <span>.txt</span>
+          <input id="f-text" name="file" type="file" accept=".txt" required aria-describedby="hint-text">
+        </label>
+        <p class="hint" id="hint-text">Use the first line for the title and the remaining lines for the abstract.</p>
+        <button class="primary" type="submit">Add paper <svg class="icon" aria-hidden="true"><use href="icons.svg#forward"/></svg></button>
+      </form>
+    </section>
+    <section class="panel" id="p-manual" role="tabpanel" aria-labelledby="t-manual" hidden>
+      <form data-kind="manual">
+        <label for="m-title">Title</label>
+        <input id="m-title" name="title" maxlength="500" placeholder="Paper title" required>
+        <label for="m-abs">Abstract</label>
+        <textarea id="m-abs" name="abstract" maxlength="12000" rows="6" placeholder="Paste the abstract here" required></textarea>
+        <label for="m-auth">Authors <small>Optional</small></label>
+        <input id="m-auth" name="authors" maxlength="3000" placeholder="Ada Lovelace, Alan Turing">
+        <label for="m-cat">Categories <small>Optional</small></label>
+        <input id="m-cat" name="categories" maxlength="500" placeholder="cs.AI, cs.LG">
+        <p class="hint">Separate names and categories with commas.</p>
+        <button class="primary" type="submit">Add paper <svg class="icon" aria-hidden="true"><use href="icons.svg#forward"/></svg></button>
+      </form>
+    </section>
+    <div id="msg" class="msg" role="status" hidden></div>
+  </div>
+  <p class="hint">Up to 10 papers and 128 KiB per request, including form data. The site accepts 10 uploads per minute.</p>
 </main>
+<div class="sr" role="status" id="notice"></div>
 <script src="app.js"></script>
 </body>
 </html>

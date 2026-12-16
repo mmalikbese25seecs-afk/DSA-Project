@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Saved papers | ScholarSearch</title>
+  <link rel="icon" href="scholar.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="saved">
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <div class="bar">
+    <a class="brand" href="index.html"><img src="scholar.svg" width="40" height="40" alt="">ScholarSearch</a>
+    <nav aria-label="Main">
+      <a href="index.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#search"/></svg>Search</a>
+      <a href="saved.html" aria-current="page"><svg class="icon" aria-hidden="true"><use href="icons.svg#bookmark"/></svg>Saved</a>
+      <a class="add-link" href="add.html"><svg class="icon" aria-hidden="true"><use href="icons.svg#plus"/></svg>Add paper</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="page">
+  <h1>Saved papers</h1>
+  <p class="lead">Your reading list is stored in this browser.</p>
+  <ol class="results" id="saved-papers"></ol>
+</main>
+<script>
+  window.MathJax = {
+    startup: { typeset: false },
+    tex: {
+      inlineMath: [['$', '$'], ['\\(', '\\)']],
+      displayMath: [['$$', '$$'], ['\\[', '\\]']],
+      processEscapes: true
+    }
+  };
+</script>
+<script async id="mathjax" src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+<div class="sr" role="status" id="notice"></div>
+<script src="app.js"></script>
+</body>
+</html>

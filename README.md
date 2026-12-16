@@ -1,8 +1,8 @@
-# Papertrail: Search Engine for Computer Science Papers
+# ScholarSearch
 
-A DSA course project that builds a search engine over ~100,000 arXiv computer science papers. *Papertrail* is a play on "paper trail": following a trail of papers to find what you need.
+ScholarSearch is a DSA course project for searching 100,000 computer science papers from arXiv.
 
-## Run Papertrail
+## Run ScholarSearch
 
 Use Python 3.12 and install the packages in `requirements.txt`. Place the arXiv dataset at `data/arxiv_cs_100k.jsonl` and the unzipped 100-dimensional GloVe file at `data/glove.6B.100d.txt`. From the project root, build the full indexes once and start the server.
 
@@ -17,7 +17,9 @@ python src/semantic_search.py
 python -m uvicorn server:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
-Open [Papertrail](http://127.0.0.1:8000/). On later runs, only the last command is needed. Keep one server worker because the application holds an exclusive lock on its upload file. Rebuild all indexes if the original dataset changes. Leave the dataset, vectors, virtual environment and generated `index/` directory out of Git.
+Open [ScholarSearch](http://127.0.0.1:8000/). On later runs, only the last command is needed. Keep one server worker because the application holds an exclusive lock on its upload file. Rebuild all indexes if the original dataset changes. Leave the dataset, vectors, virtual environment and generated `index/` directory out of Git.
+
+Press Enter to search your text. Click a suggestion or select it with the arrow keys and press Enter to search the completed query. Press Escape to dismiss suggestions. The bookmark button saves a paper to **Saved** in the current browser.
 
 Select a result or press Enter while it has focus to open the paper on its own page. The page shows the title, all authors, categories, paper ID, year, update date, version count and full abstract. Use **Back to results** to return to the search. Both search modes return a `doc_id` for use with `GET /papers/{doc_id}`.
 
@@ -122,6 +124,7 @@ DSA-Project/
 ├── frontend/
 │   ├── index.html          # search page
 │   ├── paper.html          # full paper details
+│   ├── saved.html          # browser-local reading list
 │   ├── add.html            # add-paper page
 │   ├── app.js              # UI and API requests
 │   └── style.css

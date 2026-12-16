@@ -41,7 +41,7 @@ async def lifespan(app):
         yield
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(title="ScholarSearch", lifespan=lifespan)
 
 # One worker serves the demo. A site-wide cap also covers clients behind proxies.
 upload_times = deque()
