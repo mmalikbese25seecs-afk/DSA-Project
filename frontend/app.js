@@ -10,6 +10,11 @@ const api = {
     if (!response.ok) throw new Error("Search failed.");
     return response.json();
   },
+  async paper(docId) {
+    const response = await fetch(`/papers/${docId}`);
+    if (!response.ok) throw new Error("Paper details unavailable.");
+    return response.json();
+  },
   async autocomplete(prefix, signal) {
     const params = new URLSearchParams({ prefix });
     const response = await fetch(`/autocomplete?${params}`, { signal });
@@ -57,7 +62,28 @@ if (form) {
     }
   });
 
-  async function run(newPage = 1) {
+  function result(d, ts) {
+    const authors = d.authors.slice(0, 3).join(", ") || "Authors unavailable";
+    const more = d.authors.length > 3 ? ` +${d.authors.length - 3} more` : "";
+    return `
+      <li class="result">
+        <a href="paper.html?doc=${d.doc_id}" aria-labelledby="title-${d.doc_id}">
+          <h2 id="title-${d.doc_id}">${mark(d.title || "Untitled", ts)}</h2>
+          <div class="meta"><span>${esc(authors)}${more}</span><span>${esc(d.year ?? "")}</span>
+            ${d.similarity == null ? "" : `<span class="chip">Cosine ${d.similarity.toFixed(3)}</span>`}
+            ${d.categories.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div>
+          <p>${mark(d.abstract, ts)}</p>
+          <span class="view">View paper →</span>
+        </a>
+      </li>`;
+  }
+
+  // Remember the position in case the browser reloads the results on Back.
+  out.addEventListener("click", e => {
+    if (e.target.closest("a")) history.replaceState({ scrollY: window.scrollY }, "");
+  });
+
+  async function run(newPage = 1, scrollY = 0) {
     const query = q.value.trim(); if (!query) return;
     searchRequest?.abort();
     searchRequest = new AbortController();
@@ -68,16 +94,12 @@ if (form) {
       const data = await api.search(query, page, mode(), searchRequest.signal);
       if (data.unavailable) { status.textContent = data.unavailable; return; }
       const pages = Math.max(1, Math.ceil(data.total / data.page_size)), ts = terms(query);
-      status.textContent = data.total ? `${data.total} results (${data.time_ms} ms)` : "";
-      out.innerHTML = data.results.length ? data.results.map(d => `
-        <li class="result"><h2>${mark(d.title, ts)}</h2>
-          <div class="meta"><span>${esc(d.authors.join(", "))}</span><span>${esc(d.date || "")}</span>
-          ${d.similarity == null ? "" : `<span class="chip">Cosine ${d.similarity.toFixed(3)}</span>`}
-          ${d.categories.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div>
-          <p>${mark(d.abstract.length > 240 ? d.abstract.slice(0, 240) + "…" : d.abstract, ts)}</p></li>`).join("")
+      status.textContent = data.total ? `${data.total} ${data.total === 1 ? "result" : "results"} (${data.time_ms} ms)` : "";
+      out.innerHTML = data.results.length ? data.results.map(d => result(d, ts)).join("")
         : `<li class="empty">No papers match "${esc(query)}". Check the spelling or try fewer words.</li>`;
       pager.hidden = pages < 2; info.textContent = `Page ${page} of ${pages}`;
       document.getElementById("prev").disabled = page <= 1; document.getElementById("next").disabled = page >= pages;
+      if (scrollY) window.scrollTo(0, scrollY);
     } catch (error) {
       if (error.name !== "AbortError") status.textContent = "Search is unavailable. Try again.";
     }
@@ -130,8 +152,50 @@ if (form) {
   updateHelp();
   if (p.get("q")) {
     q.value = p.get("q");
-    run(Math.max(1, parseInt(p.get("page"), 10) || 1));
+    run(Math.max(1, parseInt(p.get("page"), 10) || 1), history.state?.scrollY);
   }
+}
+
+/* ---------- paper page ---------- */
+const article = document.getElementById("paper");
+if (article) {
+  const back = document.getElementById("back");
+  const from = document.referrer && new URL(document.referrer);
+  if (from && from.origin === location.origin && ["/", "/index.html"].includes(from.pathname) && from.searchParams.has("q")) {
+    back.href = from.href;
+    back.textContent = "← Back to results";
+    if (history.length > 1) back.onclick = e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      history.back();
+    };
+  }
+
+  async function showPaper() {
+    const docId = new URLSearchParams(location.search).get("doc");
+    if (!/^[1-9]\d*$/.test(docId)) { article.textContent = "Paper not found."; return; }
+    try {
+      const paper = await api.paper(docId);
+      const title = paper.title || "Untitled";
+      document.title = title + " | Papertrail";
+      article.innerHTML = `
+        <div class="categories"><span class="sr">Categories</span>
+          ${paper.categories.map(c => `<span class="chip">${esc(c)}</span>`).join("") || "No categories provided"}</div>
+        <h1>${esc(title)}</h1>
+        <p class="authors"><span class="sr">Authors</span>${esc(paper.authors || "Authors not provided")}</p>
+        <dl>
+          <div><dt>Paper ID</dt><dd>${esc(paper.id)}</dd></div>
+          <div><dt>Year</dt><dd>${esc(paper.year ?? "—")}</dd></div>
+          <div><dt>Last updated</dt><dd>${esc(paper.update_date || "—")}</dd></div>
+          <div><dt>Versions</dt><dd>${esc(paper.n_versions ?? "—")}</dd></div>
+        </dl>
+        <h2>Abstract</h2>
+        <p class="abstract">${esc(paper.abstract)}</p>`;
+    } catch (error) {
+      article.textContent = "Could not load this paper. Check the link or try again.";
+    }
+  }
+  showPaper();
 }
 
 /* ---------- add page ---------- */
