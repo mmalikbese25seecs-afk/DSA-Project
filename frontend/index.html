@@ -39,6 +39,17 @@
     <button type="button" class="ghost" id="next">Next</button>
   </nav>
 </main>
+<script>
+  window.MathJax = {
+    tex: {
+      inlineMath: [['$', '$'], ['\\(', '\\)']],
+      displayMath: [['$$', '$$'], ['\\[', '\\]']],
+      processEscapes: true
+    }
+  };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
 <script src="app.js"></script>
+
 </body>
 </html>

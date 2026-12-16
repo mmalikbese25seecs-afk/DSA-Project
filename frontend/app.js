@@ -38,6 +38,13 @@ const api = {
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const mark = (text, ts) => { const h = esc(text); return ts.length ? h.replace(new RegExp("(" + ts.map(t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi"), "<mark>$1</mark>") : h; };
 
+async function renderMath(element) {
+  if (!window.MathJax) return;
+
+  MathJax.typesetClear([element]);
+  await MathJax.typesetPromise([element]);
+}
+
 /* ---------- search page ---------- */
 const form = document.getElementById("search-form");
 if (form) {
@@ -72,7 +79,7 @@ if (form) {
           <div class="meta"><span>${esc(authors)}${more}</span><span>${esc(d.year ?? "")}</span>
             ${d.similarity == null ? "" : `<span class="chip">Cosine ${d.similarity.toFixed(3)}</span>`}
             ${d.categories.map(c => `<span class="chip">${esc(c)}</span>`).join("")}</div>
-          <p>${mark(d.abstract, ts)}</p>
+          <p>${esc(d.abstract || "")}</p>
           <span class="view">View paper →</span>
         </a>
       </li>`;
@@ -97,6 +104,7 @@ if (form) {
       status.textContent = data.total ? `${data.total} ${data.total === 1 ? "result" : "results"} (${data.time_ms} ms)` : "";
       out.innerHTML = data.results.length ? data.results.map(d => result(d, ts)).join("")
         : `<li class="empty">No papers match "${esc(query)}". Check the spelling or try fewer words.</li>`;
+        await renderMath(out);
       pager.hidden = pages < 2; info.textContent = `Page ${page} of ${pages}`;
       document.getElementById("prev").disabled = page <= 1; document.getElementById("next").disabled = page >= pages;
       if (scrollY) window.scrollTo(0, scrollY);
@@ -191,6 +199,7 @@ if (article) {
         </dl>
         <h2>Abstract</h2>
         <p class="abstract">${esc(paper.abstract)}</p>`;
+              await renderMath(article);
     } catch (error) {
       article.textContent = "Could not load this paper. Check the link or try again.";
     }
