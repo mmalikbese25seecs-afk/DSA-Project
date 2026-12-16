@@ -6,7 +6,7 @@ import json
 import time
 from pathlib import Path
 
-from preprocess import preprocess_doc
+from preprocess import content_text, preprocess_doc
 
 # Input files
 BASE = Path(__file__).parent.parent
@@ -42,6 +42,21 @@ def field_lengths(doc):
         "abstract_len": len(doc["abstract_tokens"]),
         "author_len": len(doc["author_tokens"]),
     }
+
+
+def load_content(metadata):
+    """Recover unstemmed words once at startup, including words beyond snippets."""
+    content = {}
+    with DATA.open("rb") as source:
+        for doc_id, line in enumerate(source, 1):
+            if doc_id in metadata:
+                record = json.loads(line)
+                if record["id"] != metadata[doc_id]["id"]:
+                    raise ValueError("Dataset and metadata disagree. Rebuild the indexes.")
+                content[doc_id] = content_text(record)
+    if len(content) != len(metadata):
+        raise ValueError("Dataset is missing indexed papers. Rebuild the indexes.")
+    return content
 
 
 def read_paper(entry, expected_id):

@@ -15,7 +15,7 @@ from uuid import uuid4
 import numpy as np
 
 from build_metadata import field_lengths
-from preprocess import preprocess_doc
+from preprocess import content_text, preprocess_doc
 
 NEW_PAPERS = Path(os.getenv("PAPERTRAIL_UPLOAD_DIR", Path(__file__).parent.parent / "index")) / "new_papers.jsonl"
 
@@ -108,6 +108,7 @@ class NewPapers:
         keyword = copy(self.engine)
         keyword.lexicon = keyword.lexicon.copy()
         keyword.metadata = keyword.metadata.copy()
+        keyword.content = keyword.content.copy()
         keyword.added_documents = keyword.added_documents.copy()
         postings = {}
         if isinstance(keyword.reader, AddedPostings):
@@ -132,6 +133,7 @@ class NewPapers:
                 new_postings.setdefault(word_id, []).append(posting)
 
             keyword.added_documents[doc_id] = {**record, "categories": doc["categories"]}
+            keyword.content[doc_id] = content_text(record)
             summary = keyword.added_documents[doc_id].copy()
             snippet = summary.pop("abstract")
             if len(snippet) > 300:

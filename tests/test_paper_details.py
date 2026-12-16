@@ -86,13 +86,54 @@ class PaperDetailsTests(unittest.TestCase):
         server.search("x" * 513, 1)
         self.assertEqual(server.ranked_block.cache_info().misses, 270)
 
-    def test_partial_matches_use_page_size(self):
-        papers = [{**self.paper, "id": str(i)} for i in range(10)]
-        self.papers.add(papers[:9] + [{**self.paper, "id": "partial", "title": "Graph", "abstract": "graph"}])
-        self.assertEqual(server.search("graph models", 1)["total"], 10)
-        self.papers.add(papers[9:])
-        self.assertEqual(server.search("graph models", 1)["total"], 10)
-        self.assertEqual(server.search("graph models", 2)["results"], [])
+    def test_multi_word_matches_are_independent_of_page_size(self):
+        papers = [{**self.paper, "id": str(i)} for i in range(11)]
+        self.papers.add([{**self.paper, "id": "partial", "title": "Graph", "abstract": "graph"}])
+        previous = 0
+        for count in (1, 9, 10, 11):
+            self.papers.add(papers[previous:count])
+            previous = count
+            first = server.search("graph models", 1)
+            second = server.search("graph models", 2)
+            self.assertEqual(first["total"], count)
+            self.assertEqual(second["total"], count)
+            self.assertEqual([r["id"] for r in first["results"] + second["results"]],
+                             [str(i) for i in range(count)])
+            self.assertEqual(self.papers.engine.search("graph models", page_size=50)["total"], count)
+
+    def test_no_joint_or_unknown_word_returns_no_results(self):
+        self.papers.add([dict(self.paper, id="one"),
+                         {"id": "two", "title": "Plants", "abstract": "Photosynthesis"}])
+        for query in ("graph photosynthesis", "graph qzznonexistentzzz", "models plant"):
+            self.assertEqual(server.search(query, 1)["total"], 0)
+
+    def test_all_words_are_literal_and_can_span_fields(self):
+        paper = {"id": "full", "title": "Algorithms for data",
+                 "abstract": "Network " * 55 + "and other structures."}
+        self.papers.add([paper, dict(paper, id="missing", abstract="Other structures"),
+                         dict(paper, id="stem", abstract="and structure"),
+                         dict(paper, id="substring", abstract="random structures")])
+        query = "DATA, structures and algorithms"
+        self.assertEqual([r["id"] for r in server.search(query, 1)["results"]], ["full"])
+        self.assertEqual(server.search("data structures algorithms", 1)["total"], 3)
+        self.assertEqual(server.search("data data algorithms", 1)["total"], 4)
+
+    def test_unindexed_words_and_original_full_abstract(self):
+        # The original record has a gap before its ID and "end" beyond the preview.
+        engine = self.papers.engine
+        engine.lexicon["end"] = 100
+        engine.reader.offsets["100"] = [0, 0, 1]
+        (barrels.BARREL_DIR / "barrel_00.bin").write_bytes(barrels.POSTING.pack(2, 0, 1, 0))
+        self.assertEqual(server.search("end of", 1)["results"][0]["id"], "test-1")
+        self.assertEqual(server.search("of the", 1)["total"], 0)
+        self.papers.add([{"id": "new", "title": "Of the stars", "abstract": "galaxies"}])
+        self.assertEqual(server.search("of the", 1)["total"], 1)
+
+    def test_multi_word_author_matches_require_author_mode(self):
+        self.papers.add([dict(self.paper, id="one", authors="Grace Hopper")])
+        self.assertEqual(server.search("grace hopper", 1)["total"], 0)
+        self.assertEqual(server.search("author:grace hopper", 1)["total"], 1)
+        self.assertEqual(server.search("hopper", 1)["total"], 1)
 
     def test_full_record_from_offset(self):
         self.assertEqual(server.paper_details(2), {**self.paper, "doc_id": 2})

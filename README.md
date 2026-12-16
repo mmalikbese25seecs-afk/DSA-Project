@@ -23,7 +23,7 @@ Select a result or press Enter while it has focus to open the paper on its own p
 
 ### Search modes
 
-- **Keyword** is the default. It ranks matching terms in titles, abstracts and authors. Partial matches are allowed. Use `author:` followed by a name to restrict a search to authors.
+- **Keyword** is the default. Multi-word queries require every distinct word, including common words like “and”, in the title or full abstract. Words can appear in any order and across both fields. The engine checks whole words without regard to case, and a phrase in the title earns a bonus. Single-word queries still use stemming and can match authors. Use `author:Grace Hopper` to search for a name.
 - **Semantic** finds related papers by meaning. Try [automobile](http://127.0.0.1:8000/?mode=semantic&q=automobile). The API accepts `GET /search?q=automobile&mode=semantic&page=1` and returns a cosine similarity per result. The total counts up to 100 nearest papers with positive similarity. Results are paginated ten at a time.
 
 Semantic search uses unstemmed tokens with 100-dimensional GloVe vectors. Each title term occurs four times in the paper representation. The weighted mean uses inverse document frequency, so words found in many papers contribute less. The engine subtracts the mean paper vector from each paper and query and divides each vector by its length. The dot product of those unit vectors is their cosine similarity. Unknown words are ignored. Queries with no known words return no results.
@@ -34,7 +34,7 @@ Run `python src/hybrid_search.py` for the command-line hybrid search. It combine
 
 ### Search performance and caching
 
-Keyword search reads the four frequency and ID columns from the requested binary postings using NumPy. It checks phrase order only for titles containing all query stems. Semantic search finds the top 100 scores before sorting them. Papers with equal similarity keep their dataset order.
+Keyword search reads the four frequency and ID columns from the requested binary postings using NumPy. At startup it reads the dataset once to retain normalized title and abstract text in memory. This lets it verify all query words after intersecting the indexed stems, even when the index omitted a stopword. Uploads update the same text lookup. Semantic search finds the top 100 scores before sorting them. Papers with equal similarity keep their dataset order.
 
 The API keeps up to 256 recently used blocks of rankings in memory. Each block contains at most 100 document IDs and scores, enough for ten pages. The key includes the current index, search mode, lowercased query with outer whitespace removed, and block offset. Queries longer than 512 characters bypass this cache. The first search after a restart or successful upload computes a new ranking. Searches already in progress can finish on the previous index.
 

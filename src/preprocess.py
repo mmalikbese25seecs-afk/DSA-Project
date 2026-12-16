@@ -30,16 +30,21 @@ def stem(word):
     with _stem_lock:
         return _stemmer.stemWord(word)
 
-# function that accepts string of text and returns a list of stemmed tokens, removing stopwords and short tokens
+def tokenize(text):
+    """Split into lowercase words before stemming or dropping stopwords."""
+    return _TOKEN.findall(_LATEX_MATH.sub(" ", text or "").lower())
+
+
+def content_text(record):
+    """Space-delimited tokens let us check whole words without a set per paper."""
+    words = tokenize(record.get("title")) + tokenize(record.get("abstract"))
+    return " " + " ".join(words) + " "
+
+
 def preprocess(text, is_name=False):
     """Raw text -> list of stemmed tokens (list index = word position)."""
-    if not text:
-        return []                          # if text is empty return empty list
-    text = _LATEX_MATH.sub(" ", text)      # remove math expressions
-    text = text.lower()                    # convert to lower case
-    tokens = _TOKEN.findall(text)          # anything not a-z/0-9 acts as a separator
     out = []    # to store final list of tokens after processing
-    for t in tokens:                       # loop through each token
+    for t in tokenize(text):
         if len(t) < MIN_TOKEN_LEN:         # removes short tokens, if length of token is less than 2
             continue
         if REMOVE_STOPWORDS and not is_name and t in STOPWORDS: # if token is a stopword then remove it 

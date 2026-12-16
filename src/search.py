@@ -9,10 +9,10 @@ from pathlib import Path
 import numpy as np
 
 # importing preprocess to tokenize and normalize query and metadata text
-from preprocess import preprocess
+from preprocess import preprocess, tokenize
 # importing BarrelReader to read postings from barrels
 from barrels import BarrelReader
-from build_metadata import DOC_OFFSETS, METADATA, read_paper
+from build_metadata import DOC_OFFSETS, METADATA, load_content, read_paper
 
 
 # ---------- File paths -----------
@@ -114,6 +114,7 @@ class SearchEngine:
             if "author_len" not in paper:
                 paper["author_len"] = len(preprocess(paper.get("authors"), is_name=True))
 
+        self.content = load_content(self.metadata)
         self.doc_offsets = {
             int(k): v for k, v in load_json(DOC_OFFSETS).items()
         }
@@ -272,23 +273,27 @@ class SearchEngine:
 
     # ---------- Main search ----------
 
-    def rank(self, query, offset, limit, page_size):
-        """Rank a range of papers using the actual page size for partial matches."""
+    def rank(self, query, offset, limit, page_size=None):
+        """Rank matches independently of the requested page or block size."""
         text = query.strip()
         forced = text.lower().startswith("author:")
         if forced:
             text = text[7:].strip()
 
         cache = {}
-        authors = self.author_docs(text, cache)
+        raw_words = tokenize(text)
+        multi_word = not forced and len(raw_words) > 1
+        authors = {} if multi_word else self.author_docs(text, cache)
         if forced and not authors:
             return 0, []
 
-        tokens = [] if forced else preprocess(text)
-        # Keep each stem once when scoring, but keep repetitions for phrase matching.
-        words = sorted(set(preprocess(text, is_name=True))) if forced else list(dict.fromkeys(tokens))
+        # Score each stem once. Keep the original sequence for the title bonus.
+        words = (sorted(set(preprocess(text, is_name=True))) if forced
+                 else list(dict.fromkeys(preprocess(text))))
         word_ids = [self.lexicon[word] for word in words if word in self.lexicon]
-        if not word_ids and not authors:
+        if multi_word and len(word_ids) != len(words):
+            return 0, []
+        if not word_ids and not authors and not multi_word:
             return 0, []
 
         # Each document occurs only once in a word's posting list.
@@ -299,7 +304,7 @@ class SearchEngine:
             tiers[doc_id] = tier
 
         possible_phrase = None
-        check_phrase = len(tokens) > 1 and len(words) == len(word_ids)
+        check_phrase = multi_word
         for word_id in word_ids:
             ids, title, abstract, author = self.postings(word_id, cache)
             if not len(ids):
@@ -319,17 +324,23 @@ class SearchEngine:
                     check_phrase = bool(possible_phrase)
             scores[ids] += idf * score
 
-        # ---------- AND search with partial fallback ----------
-        content = matched > 0
-        if len(word_ids) > 1 and not forced:
-            exact = matched == len(word_ids)
-            if np.count_nonzero(exact) >= page_size:
-                content = exact
+        # Barrels narrow the candidates. Check literal words to distinguish
+        # stem collisions and require stopwords omitted from the index.
+        if multi_word:
+            # A query made entirely of stopwords has no indexed stems.
+            candidates = np.flatnonzero(matched == len(word_ids)) if word_ids else self.content
+            required = [f" {word} " for word in dict.fromkeys(raw_words)]
+            content = np.zeros(len(self.boost), dtype=bool)
+            for doc_id in candidates:
+                paper_text = self.content[doc_id]
+                content[doc_id] = all(word in paper_text for word in required)
+        else:
+            content = matched > 0
 
         # Only titles containing every stem can get the phrase bonus.
         for doc_id in possible_phrase or ():
             title = self.metadata[doc_id].get("title", "")
-            if content[doc_id] and contains_phrase(preprocess(title), tokens):
+            if content[doc_id] and contains_phrase(tokenize(title), raw_words):
                 scores[doc_id] *= PHRASE_BOOST
 
         # Sort by matches, author tier and boosted score, then by smaller document ID.
