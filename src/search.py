@@ -12,6 +12,7 @@ from pathlib import Path
 from preprocess import preprocess
 # importing BarrelReader to read postings from barrels
 from barrels import BarrelReader
+from build_metadata import DOC_OFFSETS, METADATA, read_paper
 
 
 # ---------- File paths -----------
@@ -19,9 +20,6 @@ BASE = Path(__file__).parent.parent
 INDEX_DIR = BASE / "index"
 
 LEXICON = INDEX_DIR / "lexicon.json"
-METADATA = INDEX_DIR / "doc_metadata.json"
-DOCS = INDEX_DIR / "documents.jsonl"
-DOC_OFFSETS = INDEX_DIR / "doc_offsets.json"
 
 
 # ---------- Ranking weights ----------
@@ -122,7 +120,12 @@ class SearchEngine:
 
         # reader loads posting lists directly from binary barrels
         self.reader = BarrelReader()
+        self.added_documents = {}
+        self.semantic = None
+        self.refresh_ranking_stats()
 
+    def refresh_ranking_stats(self):
+        """Update the document count and boosts after adding papers."""
         self.num_docs = len(self.metadata)
 
         # calculate metadata boosts once instead of during every query
@@ -445,7 +448,6 @@ class SearchEngine:
         ]
 
         # ---------- Prepare result records ----------
-        # ---------- Prepare result records ----------
 
         results = []
 
@@ -477,6 +479,8 @@ class SearchEngine:
                 "abstract": metadata.get("snippet", ""),
                 "categories": metadata.get("categories", []),
                 "year": metadata.get("year"),
+                "update_date": metadata.get("update_date"),
+                "n_versions": metadata.get("n_versions"),
             })
 
         return {
@@ -496,17 +500,15 @@ class SearchEngine:
 
         doc_id = int(doc_id)
 
-        entry = self.doc_offsets.get(doc_id)
+        # Uploaded papers are stored separately from the original dataset.
+        if doc_id in self.added_documents:
+            return {**self.added_documents[doc_id], "doc_id": doc_id}
 
-        if entry is None:
+        entry = self.doc_offsets.get(doc_id)
+        if entry is None or doc_id not in self.metadata:
             return None
 
-        offset, length = entry
-
-        with open(DOCS, "rb") as f:
-            f.seek(offset)
-            doc = json.loads(f.read(length))
-
+        doc = read_paper(entry, self.metadata[doc_id]["id"])
         doc["doc_id"] = doc_id
 
         return doc
@@ -547,6 +549,9 @@ if __name__ == "__main__":
             print(f'Title:    {item["title"]}')
             print(f'Authors:  {item["authors"]}')
             print(f'Year:     {item["year"]}')
+            print(f'Updated:  {item["update_date"]}')
+            print(f'Versions: {item["n_versions"]}')
+            print(f'Categories: {", ".join(item["categories"])}')
             print(f'ArXiv ID: {item["id"]}')
 
             print("\nAbstract:")
